@@ -1,0 +1,24 @@
+{
+  "name": "@van-nav/e2e",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run -c vitest.config.ts",
+    "test:p0": "vitest run -c vitest.config.ts -t '\\[P0\\]'",
+    "test:ui": "playwright test -c playwright.config.ts",
+    "test:ui:p0": "playwright test -c playwright.config.ts --grep '\\[P0\\]'",
+    "test:visual": "playwright test -c playwright.visual.config.ts",
+    "test:ext": "playwright test -c playwright.ext.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@van-nav/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

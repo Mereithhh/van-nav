@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "van-nav-design-system/v1",
+  "id": "studio",
+  "name": "Studio Precision",
+  "tagline": "极简瑞士网格 · 冷静克制",
+  "description": "受 Linear 与现代瑞士排版启发的默认主题：1px 精细描边、高对比中性层级、清晰钴蓝强调色，适合长期高频导航使用。",
+  "files": {
+    "design": "DESIGN.md",
+    "tokens": "tokens.css"
+  },
+  "preview": {
+    "lightBg": "#f7f8fa",
+    "lightAccent": "#2563eb",
+    "darkBg": "#0b0d12",
+    "darkAccent": "#60a5fa"
+  }
+}

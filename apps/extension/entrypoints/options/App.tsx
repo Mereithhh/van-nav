@@ -1,0 +1,299 @@
+import { useEffect, useState } from 'react';
+import { CheckCircle2, ClipboardPaste, Compass, Plug, RefreshCw, Save } from 'lucide-react';
+import type { ConflictPolicy, SyncDirection, ThemeMode } from '@van-nav/contracts';
+import { Button, Field, Input, Select, Switch, Textarea, cn } from '@van-nav/ui';
+import {
+  applyExtensionTheme,
+  getExtensionConfig,
+  saveExtensionConfig,
+  type ExtensionConfig,
+} from '../../lib/storage.ts';
+
+export default function App() {
+  const [cfg, setCfg] = useState<ExtensionConfig | null>(null);
+  const [pairingJson, setPairingJson] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    getExtensionConfig().then((loaded) => {
+      setCfg(loaded);
+      applyExtensionTheme(loaded.themeMode, loaded.themePreset);
+    });
+  }, []);
+
+  if (!cfg) return null;
+
+  const update = <K extends keyof ExtensionConfig>(key: K, val: ExtensionConfig[K]) => {
+    setCfg((prev) => (prev ? { ...prev, [key]: val } : prev));
+  };
+
+  const applyPairingJson = () => {
+    try {
+      const parsed = JSON.parse(pairingJson) as { baseUrl?: string; token?: string };
+      if (!parsed.baseUrl || !parsed.token) {
+        throw new Error('JSON 中缺少 baseUrl 或 token 字段');
+      }
+      setCfg((prev) =>
+        prev
+          ? {
+              ...prev,
+              baseUrl: parsed.baseUrl!.trim().replace(/\/+$/, ''),
+              token: parsed.token!.trim(),
+            }
+          : prev,
+      );
+      setPairingJson('');
+      setNotice({ ok: true, text: '已解析配对配置，请点击「保存并测试连接」' });
+    } catch (err) {
+      setNotice({ ok: false, text: (err as Error).message || '无效的配对 JSON' });
+    }
+  };
+
+  const handleSaveAndTest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setTesting(true);
+      setNotice(null);
+      const saved = await saveExtensionConfig(cfg);
+      setCfg(saved);
+      applyExtensionTheme(saved.themeMode, saved.themePreset);
+
+      const res = (await browser.runtime.sendMessage({ type: 'TEST_CONNECTION' })) as {
+        ok: boolean;
+        data?: { title: string; toolCount: number; catelogCount: number; revision: number };
+        error?: string;
+      };
+      if (!res?.ok) throw new Error(res?.error || '连接失败');
+      setNotice({
+        ok: true,
+        text: `连接成功：${res.data?.title}（${res.data?.catelogCount} 个分类 · ${res.data?.toolCount} 条书签 · rev #${res.data?.revision}）`,
+      });
+    } catch (err) {
+      setNotice({ ok: false, text: `配置已保存，但连通测试失败：${(err as Error).message}` });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    try {
+      setSyncing(true);
+      await saveExtensionConfig(cfg);
+      const res = (await browser.runtime.sendMessage({ type: 'SYNC_NOW' })) as {
+        ok: boolean;
+        data?: { summaryText: string; revision: number };
+        error?: string;
+      };
+      if (!res?.ok) throw new Error(res?.error || '同步失败');
+      setCfg(await getExtensionConfig());
+      setNotice({
+        ok: true,
+        text: `同步成功 (rev #${res.data?.revision})：${res.data?.summaryText}`,
+      });
+    } catch (err) {
+      setNotice({ ok: false, text: (err as Error).message });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  return (
+    <div className="max-w-2xl mx-auto p-6 space-y-6">
+      <div className="flex items-center gap-3">
+        <div className="h-10 w-10 rounded-[var(--vn-radius-md)] bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] flex items-center justify-center">
+          <Compass className="h-5 w-5" />
+        </div>
+        <div>
+          <h1 className="text-lg font-semibold">Van Nav 跨浏览器扩展设置</h1>
+          <p className="text-xs text-[var(--vn-fg-muted)]">
+            支持 Chrome / Edge / Brave / Arc / Firefox / Safari 书签双向增量同步与 Omnibox 检索
+          </p>
+        </div>
+      </div>
+
+      {notice && (
+        <div
+          data-testid="ext-options-notice"
+          className={cn(
+            'p-3.5 rounded-[var(--vn-radius-md)] text-sm flex items-center gap-2',
+            notice.ok
+              ? 'bg-[var(--vn-success-soft)] text-[var(--vn-success)]'
+              : 'bg-[var(--vn-danger-soft)] text-[var(--vn-danger)]',
+          )}
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{notice.text}</span>
+        </div>
+      )}
+
+      {/* 1-Click Pairing Box */}
+      <section className="vn-surface p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold">一键配对（推荐）</h2>
+            <p className="text-xs text-[var(--vn-fg-muted)]">
+              在 Van Nav 后台「书签导入与同步」点击「一键复制扩展配对 JSON」，粘贴到下方即可
+            </p>
+          </div>
+          <Button size="sm" variant="outline" onClick={applyPairingJson} disabled={!pairingJson.trim()}>
+            <ClipboardPaste className="h-3.5 w-3.5" />
+            解析填入
+          </Button>
+        </div>
+        <Textarea
+          value={pairingJson}
+          onChange={(e) => setPairingJson(e.target.value)}
+          placeholder='{"baseUrl": "https://nav.example.com", "token": "eyJhbGciOi..."}'
+          rows={3}
+          className="font-mono text-xs"
+        />
+      </section>
+
+      <form onSubmit={handleSaveAndTest} className="space-y-6">
+        <section className="vn-surface p-5 space-y-4">
+          <h2 className="text-sm font-semibold">服务连接配置</h2>
+          <Field label="Van Nav 服务地址 (BaseURL) *" hint="例如 https://nav.example.com（无需结尾斜杠）">
+            <Input
+              data-testid="ext-input-baseurl"
+              value={cfg.baseUrl}
+              onChange={(e) => update('baseUrl', e.target.value)}
+              placeholder="https://nav.example.com"
+              required
+            />
+          </Field>
+          <Field label="API Token *" hint="在 Van Nav 后台「API Token / MCP」页创建">
+            <Input
+              data-testid="ext-input-token"
+              type="password"
+              value={cfg.token}
+              onChange={(e) => update('token', e.target.value)}
+              placeholder="粘贴 API Token"
+              required
+            />
+          </Field>
+        </section>
+
+        <section className="vn-surface p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-semibold">浏览器书签同步引擎</h2>
+              <p className="text-xs text-[var(--vn-fg-muted)]">
+                将浏览器书签栏中指定目录与 Van Nav 多级分类树自动保持一致
+              </p>
+            </div>
+            <Switch
+              checked={cfg.syncEnabled}
+              onCheckedChange={(v) => update('syncEnabled', v)}
+              aria-label="启用自动同步"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="同步方向">
+              <Select
+                value={cfg.syncDirection}
+                onChange={(e) => update('syncDirection', e.target.value as SyncDirection)}
+              >
+                <option value="bidirectional">双向增量同步（推荐）</option>
+                <option value="push_only">仅推送（浏览器 → Van Nav）</option>
+                <option value="pull_only">仅拉取（Van Nav → 浏览器）</option>
+              </Select>
+            </Field>
+
+            <Field label="冲突解决策略">
+              <Select
+                value={cfg.conflictPolicy}
+                onChange={(e) => update('conflictPolicy', e.target.value as ConflictPolicy)}
+              >
+                <option value="newest_wins">最新修改优先（推荐）</option>
+                <option value="server_wins">服务端优先</option>
+                <option value="client_wins">当前浏览器优先</option>
+                <option value="merge">合并标签优先</option>
+              </Select>
+            </Field>
+
+            <Field label="浏览器书签同步目录名" hint="位于书签栏下">
+              <Input
+                value={cfg.syncRootFolderName}
+                onChange={(e) => update('syncRootFolderName', e.target.value)}
+              />
+            </Field>
+
+            <Field label="定时后台同步间隔（分钟）" hint="0 表示仅手动/变更触发">
+              <Input
+                type="number"
+                min={0}
+                max={1440}
+                value={cfg.syncIntervalMinutes}
+                onChange={(e) => update('syncIntervalMinutes', Number(e.target.value))}
+              />
+            </Field>
+          </div>
+        </section>
+
+        <section className="vn-surface p-5 space-y-4">
+          <h2 className="text-sm font-semibold">扩展外观</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="设计预设">
+              <Select
+                value={cfg.themePreset}
+                onChange={(e) => update('themePreset', e.target.value)}
+              >
+                <option value="studio">Studio Precision</option>
+                <option value="editorial">Warm Editorial</option>
+                <option value="glass">Spatial Glass</option>
+                <option value="terminal">Mission Terminal</option>
+              </Select>
+            </Field>
+            <Field label="明暗模式">
+              <Select
+                value={cfg.themeMode}
+                onChange={(e) => update('themeMode', e.target.value as ThemeMode)}
+              >
+                <option value="system">跟随系统</option>
+                <option value="light">浅色</option>
+                <option value="dark">暗色</option>
+              </Select>
+            </Field>
+          </div>
+        </section>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            loading={syncing}
+            onClick={handleSyncNow}
+          >
+            <RefreshCw className="h-4 w-4" />
+            立即执行一次同步
+          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="submit"
+              variant="primary"
+              loading={testing}
+              data-testid="ext-save-test-btn"
+            >
+              <Plug className="h-4 w-4" />
+              保存并测试连接
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={async () => {
+                await saveExtensionConfig(cfg);
+                setNotice({ ok: true, text: '设置已保存' });
+              }}
+            >
+              <Save className="h-4 w-4" />
+              仅保存
+            </Button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}

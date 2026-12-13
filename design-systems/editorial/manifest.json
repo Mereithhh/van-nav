@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "van-nav-design-system/v1",
+  "id": "editorial",
+  "name": "Warm Editorial",
+  "tagline": "温润纸感 · 刊物阅读",
+  "description": "受精品数字刊物启发的暖色调主题：米白纸面底色、深焙墨色文字、陶土朱红点缀与衬线标题层次，长时间浏览更护眼。",
+  "files": {
+    "design": "DESIGN.md",
+    "tokens": "tokens.css"
+  },
+  "preview": {
+    "lightBg": "#faf7f2",
+    "lightAccent": "#c2410c",
+    "darkBg": "#161311",
+    "darkAccent": "#fb923c"
+  }
+}

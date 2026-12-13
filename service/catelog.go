@@ -5,10 +5,49 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/mereith/nav/database"
 	"github.com/mereith/nav/logger"
 	"github.com/mereith/nav/types"
 )
+
+func intPtrValue(p *int) int {
+	if p == nil || *p <= 0 {
+		return 0
+	}
+	return *p
+}
+
+func toNullableParentId(v int) *int {
+	if v <= 0 {
+		return nil
+	}
+	cp := v
+	return &cp
+}
+
+func wouldCreateCatelogCycle(id int, candidateParentId int) bool {
+	if candidateParentId <= 0 {
+		return false
+	}
+	if id == candidateParentId {
+		return true
+	}
+	visited := map[int]bool{id: true}
+	cursor := candidateParentId
+	for cursor > 0 {
+		if visited[cursor] {
+			return true
+		}
+		visited[cursor] = true
+		var nextParent sql.NullInt64
+		if err := database.DB.QueryRow("SELECT COALESCE(`parentId`, 0) FROM `nav_catelog` WHERE `id` = ?", cursor).Scan(&nextParent); err != nil {
+			break
+		}
+		cursor = int(nextParent.Int64)
+	}
+	return false
+}
 
 func UpdateCatelog(data types.UpdateCatelogDto) error {
 	data.Name = strings.TrimSpace(data.Name)
@@ -17,9 +56,17 @@ func UpdateCatelog(data types.UpdateCatelogDto) error {
 	}
 
 	var oldName string
-	if err := database.DB.QueryRow(`SELECT name FROM nav_catelog WHERE id = ?`, data.Id).Scan(&oldName); err != nil {
+	if err := database.DB.QueryRow("SELECT `name` FROM `nav_catelog` WHERE `id` = ?", data.Id).Scan(&oldName); err != nil {
 		return fmt.Errorf("未找到该分类: %w", err)
 	}
+
+	parentId := intPtrValue(data.ParentId)
+	if wouldCreateCatelogCycle(data.Id, parentId) {
+		return fmt.Errorf("不能将分类设置为自身或子分类的下级")
+	}
+
+	rev := NextSyncRevision()
+	now := NowUTC()
 
 	tx, err := database.DB.Begin()
 	if err != nil {
@@ -32,14 +79,17 @@ func UpdateCatelog(data types.UpdateCatelogDto) error {
 	}()
 
 	if _, err = tx.Exec(
-		`UPDATE nav_catelog SET name = ?, sort = ?, hide = ? WHERE id = ?`,
-		data.Name, data.Sort, data.Hide, data.Id,
+		"UPDATE `nav_catelog` SET `name` = ?, `parentId` = ?, `sort` = ?, `hide` = ?, `updatedAt` = ?, `revision` = ? WHERE `id` = ?",
+		data.Name, parentId, data.Sort, data.Hide, now, rev, data.Id,
 	); err != nil {
 		return err
 	}
 
 	if oldName != data.Name {
-		if _, err = tx.Exec(`UPDATE nav_table SET catelog = ? WHERE catelog = ?`, data.Name, oldName); err != nil {
+		if _, err = tx.Exec(
+			"UPDATE `nav_table` SET `catelog` = ?, `updatedAt` = ?, `revision` = ? WHERE `catelogId` = ? OR (`catelogId` = 0 AND `catelog` = ?)",
+			data.Name, now, rev, data.Id, oldName,
+		); err != nil {
 			return err
 		}
 	}
@@ -53,8 +103,14 @@ func AddCatelog(data types.AddCatelogDto) (int64, error) {
 	if data.Name == "" {
 		return 0, fmt.Errorf("分类名称不能为空")
 	}
+	parentId := intPtrValue(data.ParentId)
+
+	// Deduplicate only within the same parent level so nested categories can reuse leaf names (e.g. Work/Docs & Personal/Docs)
 	var existingId int64
-	err := database.DB.QueryRow(`SELECT id FROM nav_catelog WHERE name = ? LIMIT 1`, data.Name).Scan(&existingId)
+	err := database.DB.QueryRow(
+		"SELECT `id` FROM `nav_catelog` WHERE `name` = ? AND COALESCE(`parentId`, 0) = ? LIMIT 1",
+		data.Name, parentId,
+	).Scan(&existingId)
 	if err == nil {
 		return existingId, nil
 	}
@@ -62,9 +118,16 @@ func AddCatelog(data types.AddCatelogDto) (int64, error) {
 		return 0, err
 	}
 
+	syncUuid := strings.TrimSpace(data.SyncUuid)
+	if syncUuid == "" {
+		syncUuid = uuid.NewString()
+	}
+	rev := NextSyncRevision()
+	now := NowUTC()
+
 	res, err := database.DB.Exec(
-		`INSERT INTO nav_catelog (name, sort, hide) VALUES (?, ?, ?)`,
-		data.Name, data.Sort, data.Hide,
+		"INSERT INTO `nav_catelog` (`name`, `parentId`, `sort`, `hide`, `syncUuid`, `updatedAt`, `revision`) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		data.Name, parentId, data.Sort, data.Hide, syncUuid, now, rev,
 	)
 	if err != nil {
 		return 0, err
@@ -72,8 +135,75 @@ func AddCatelog(data types.AddCatelogDto) (int64, error) {
 	return res.LastInsertId()
 }
 
-// DeleteCatelog deletes a category by id and compacts sort order (#62).
+// EnsureCatelogPath creates or resolves a nested path like ["Dev", "Cloud", "AWS"] and returns (leafId, leafName, createdCount).
+func EnsureCatelogPath(segments []string, hide bool) (int, string, int, error) {
+	clean := make([]string, 0, len(segments))
+	for _, s := range segments {
+		s = strings.TrimSpace(s)
+		if s != "" {
+			clean = append(clean, s)
+		}
+	}
+	if len(clean) == 0 {
+		return 0, "", 0, nil
+	}
+
+	parentId := 0
+	created := 0
+	var lastId int
+	var lastName string
+	for _, seg := range clean {
+		var existingId int
+		err := database.DB.QueryRow(
+			"SELECT `id` FROM `nav_catelog` WHERE `name` = ? AND COALESCE(`parentId`, 0) = ? LIMIT 1",
+			seg, parentId,
+		).Scan(&existingId)
+		if err == nil {
+			lastId = existingId
+			lastName = seg
+			parentId = existingId
+			continue
+		}
+		if err != sql.ErrNoRows {
+			return 0, "", created, err
+		}
+		var pidPtr *int
+		if parentId > 0 {
+			p := parentId
+			pidPtr = &p
+		}
+		newId, err := AddCatelog(types.AddCatelogDto{
+			Name:     seg,
+			ParentId: pidPtr,
+			Hide:     hide,
+		})
+		if err != nil {
+			return 0, "", created, err
+		}
+		created++
+		lastId = int(newId)
+		lastName = seg
+		parentId = int(newId)
+	}
+	return lastId, lastName, created, nil
+}
+
+// DeleteCatelog deletes a category by id, re-parents direct children to its parent, and records a sync tombstone.
 func DeleteCatelog(id int) error {
+	var (
+		syncUuid sql.NullString
+		parentId sql.NullInt64
+	)
+	if err := database.DB.QueryRow("SELECT COALESCE(`syncUuid`, ''), COALESCE(`parentId`, 0) FROM `nav_catelog` WHERE `id` = ?", id).Scan(&syncUuid, &parentId); err != nil {
+		if err == sql.ErrNoRows {
+			return fmt.Errorf("分类不存在")
+		}
+		return err
+	}
+
+	rev := NextSyncRevision()
+	now := NowUTC()
+
 	tx, err := database.DB.Begin()
 	if err != nil {
 		return err
@@ -84,7 +214,15 @@ func DeleteCatelog(id int) error {
 		}
 	}()
 
-	res, err := tx.Exec(`DELETE FROM nav_catelog WHERE id = ?`, id)
+	// Re-parent child categories up one level so deleting a parent never orphans sub-trees
+	if _, err = tx.Exec(
+		"UPDATE `nav_catelog` SET `parentId` = ?, `updatedAt` = ?, `revision` = ? WHERE `parentId` = ?",
+		int(parentId.Int64), now, rev, id,
+	); err != nil {
+		return err
+	}
+
+	res, err := tx.Exec("DELETE FROM `nav_catelog` WHERE `id` = ?", id)
 	if err != nil {
 		return err
 	}
@@ -94,13 +232,48 @@ func DeleteCatelog(id int) error {
 		return fmt.Errorf("分类不存在")
 	}
 
-	err = tx.Commit()
-	return err
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	RecordTombstone("catelog", syncUuid.String, rev)
+	return nil
+}
+
+func scanCatelog(scanner interface{ Scan(...any) error }) (types.Catelog, error) {
+	var (
+		c         types.Catelog
+		parentId  sql.NullInt64
+		sort      sql.NullInt64
+		hide      sql.NullBool
+		syncUuid  sql.NullString
+		updatedAt sql.NullString
+		revision  sql.NullInt64
+	)
+	if err := scanner.Scan(&c.Id, &c.Name, &parentId, &sort, &hide, &syncUuid, &updatedAt, &revision); err != nil {
+		return c, err
+	}
+	if parentId.Valid && parentId.Int64 > 0 {
+		c.ParentId = toNullableParentId(int(parentId.Int64))
+	}
+	if sort.Valid {
+		c.Sort = int(sort.Int64)
+	}
+	if hide.Valid {
+		c.Hide = hide.Bool
+	}
+	c.SyncUuid = syncUuid.String
+	c.UpdatedAt = updatedAt.String
+	if revision.Valid {
+		c.Revision = revision.Int64
+	}
+	return c, nil
 }
 
 func GetAllCatelog() []types.Catelog {
 	results := make([]types.Catelog, 0)
-	rows, err := database.DB.Query(`SELECT id, name, sort, hide FROM nav_catelog ORDER BY sort ASC, id ASC`)
+	rows, err := database.DB.Query(
+		"SELECT `id`, `name`, COALESCE(`parentId`, 0), `sort`, `hide`, COALESCE(`syncUuid`, ''), COALESCE(`updatedAt`, ''), COALESCE(`revision`, 0) FROM `nav_catelog` ORDER BY `sort` ASC, `id` ASC",
+	)
 	if err != nil {
 		logger.LogError("查询分类列表失败: %v", err)
 		return results
@@ -108,22 +281,28 @@ func GetAllCatelog() []types.Catelog {
 	defer rows.Close()
 
 	for rows.Next() {
-		var (
-			c    types.Catelog
-			sort sql.NullInt64
-			hide sql.NullBool
-		)
-		if err := rows.Scan(&c.Id, &c.Name, &sort, &hide); err != nil {
+		c, err := scanCatelog(rows)
+		if err != nil {
 			logger.LogError("读取分类行失败: %v", err)
 			continue
-		}
-		if sort.Valid {
-			c.Sort = int(sort.Int64)
-		}
-		if hide.Valid {
-			c.Hide = hide.Bool
 		}
 		results = append(results, c)
 	}
 	return results
+}
+
+func GetCatelogById(id int) (types.Catelog, error) {
+	row := database.DB.QueryRow(
+		"SELECT `id`, `name`, COALESCE(`parentId`, 0), `sort`, `hide`, COALESCE(`syncUuid`, ''), COALESCE(`updatedAt`, ''), COALESCE(`revision`, 0) FROM `nav_catelog` WHERE `id` = ?",
+		id,
+	)
+	return scanCatelog(row)
+}
+
+func GetCatelogBySyncUuid(syncUuid string) (types.Catelog, error) {
+	row := database.DB.QueryRow(
+		"SELECT `id`, `name`, COALESCE(`parentId`, 0), `sort`, `hide`, COALESCE(`syncUuid`, ''), COALESCE(`updatedAt`, ''), COALESCE(`revision`, 0) FROM `nav_catelog` WHERE `syncUuid` = ? LIMIT 1",
+		syncUuid,
+	)
+	return scanCatelog(row)
 }

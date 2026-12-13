@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/mereith/nav/logger"
+	"github.com/mereith/nav/service"
 )
 
 type ServeFileSystem interface {
@@ -20,24 +21,37 @@ func Serve(urlPrefix string, fs ServeFileSystem) gin.HandlerFunc {
 		fileserver = http.StripPrefix(urlPrefix, fileserver)
 	}
 	return func(c *gin.Context) {
-		if fs.Exists(urlPrefix, c.Request.URL.Path) {
+		reqPath := c.Request.URL.Path
+
+		// Never shadow backend API, MCP, or shortlink routes
+		isBackendRoute := reqPath == "/api" || strings.HasPrefix(reqPath, "/api/") ||
+			reqPath == "/mcp" || strings.HasPrefix(reqPath, "/mcp/") ||
+			reqPath == "/s" || strings.HasPrefix(reqPath, "/s/")
+		if isBackendRoute {
+			return
+		}
+
+		// Custom admin path gate (#71): if a non-default admin path is configured,
+		// block legacy /admin* routes with 404 so default admin URL cannot be probed.
+		adminPath := service.EffectiveAdminPath()
+		if adminPath != "/admin" && (reqPath == "/admin" || strings.HasPrefix(reqPath, "/admin/")) {
+			c.AbortWithStatus(http.StatusNotFound)
+			return
+		}
+
+		if fs.Exists(urlPrefix, reqPath) {
 			fileserver.ServeHTTP(c.Writer, c.Request)
 			c.Abort()
-		} else {
-			path := c.Request.URL.Path
-			isBackendRoute := path == "/api" || strings.HasPrefix(path, "/api/") ||
-				path == "/mcp" || strings.HasPrefix(path, "/mcp/")
-			if isBackendRoute {
-				return
-			}
-			file, err := fs.Open("index.html")
-			if err != nil {
-				logger.LogError("文件不存在: %s", c.Request.URL.Path)
-				return
-			}
-			defer file.Close()
-			http.ServeContent(c.Writer, c.Request, "index.html", time.Now(), file)
-			c.Abort()
+			return
 		}
+
+		file, err := fs.Open("index.html")
+		if err != nil {
+			logger.LogError("文件不存在: %s", reqPath)
+			return
+		}
+		defer file.Close()
+		http.ServeContent(c.Writer, c.Request, "index.html", time.Now(), file)
+		c.Abort()
 	}
 }

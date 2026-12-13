@@ -1,0 +1,10 @@
+@import "tailwindcss";
+@source "../../../packages/ui/src";
+@import "@van-nav/ui/styles.css";
+
+body {
+  margin: 0;
+  background-color: var(--vn-bg);
+  color: var(--vn-fg);
+  font-family: var(--vn-font-sans);
+}

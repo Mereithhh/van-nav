@@ -153,6 +153,12 @@ func GetAllHandler(c *gin.Context) {
 	setting := service.GetSetting()
 	isLogin := utils.IsLogin(c)
 
+	// Do not leak customized admin path to unauthenticated visitors (#71)
+	publicSetting := setting
+	if !isLogin && publicSetting.AdminPath != "/admin" {
+		publicSetting.AdminPath = ""
+	}
+
 	// Private mode (#77): unauthenticated visitors only get setting + authRequired flag
 	if setting.PrivateMode && !isLogin {
 		c.JSON(http.StatusOK, gin.H{
@@ -160,7 +166,8 @@ func GetAllHandler(c *gin.Context) {
 			"data": gin.H{
 				"tools":        []types.Tool{},
 				"catelogs":     []types.Catelog{},
-				"setting":      setting,
+				"tags":         []string{},
+				"setting":      publicSetting,
 				"isLogin":      false,
 				"authRequired": true,
 			},
@@ -180,7 +187,8 @@ func GetAllHandler(c *gin.Context) {
 		"data": gin.H{
 			"tools":        tools,
 			"catelogs":     catelogs,
-			"setting":      setting,
+			"tags":         service.GetAllTags(tools),
+			"setting":      publicSetting,
 			"siteConfig":   siteConfig,
 			"isLogin":      isLogin,
 			"authRequired": false,
@@ -249,8 +257,10 @@ func GetAdminAllDataHandler(c *gin.Context) {
 		"data": gin.H{
 			"tools":      tools,
 			"catelogs":   catelogs,
+			"tags":       service.GetAllTags(tools),
 			"setting":    setting,
 			"siteConfig": siteConfig,
+			"syncState":  service.GetSyncState(),
 			"user": gin.H{
 				"name": username,
 				"id":   uid,
@@ -300,7 +310,8 @@ func LoginHandler(c *gin.Context) {
 				"name": user.Name,
 				"id":   user.Id,
 			},
-			"token": token,
+			"token":     token,
+			"adminPath": service.EffectiveAdminPath(),
 		},
 	})
 }
@@ -330,7 +341,13 @@ func AddToolHandler(c *gin.Context) {
 		return
 	}
 	if tool.Logo == "" {
-		go service.LazyFetchLogo(tool.Url, id)
+		target := tool.Url
+		if target == "" {
+			target = tool.InternalUrl
+		}
+		if target != "" {
+			go service.LazyFetchLogo(target, id)
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -391,7 +408,13 @@ func UpdateToolHandler(c *gin.Context) {
 		return
 	}
 	if tool.Logo == "" {
-		go service.LazyFetchLogo(tool.Url, int64(tool.Id))
+		target := tool.Url
+		if target == "" {
+			target = tool.InternalUrl
+		}
+		if target != "" {
+			go service.LazyFetchLogo(target, int64(tool.Id))
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -643,4 +666,111 @@ func UpdateSearchEngineSortHandler(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "更新排序成功"})
+}
+
+// ShortlinkRedirectHandler resolves /s/:slug to a tool's primary or internal URL (#30).
+func ShortlinkRedirectHandler(c *gin.Context) {
+	setting := service.GetSetting()
+	if !setting.EnableShortlink {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	slug := strings.TrimSpace(c.Param("slug"))
+	if slug == "" {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	tool, err := service.GetToolByShortCode(slug)
+	if err != nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	isLogin := utils.IsLogin(c)
+	if (setting.PrivateMode || tool.Hide) && !isLogin {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	target := tool.Url
+	if (strings.EqualFold(c.Query("mode"), "internal") || target == "") && tool.InternalUrl != "" {
+		target = tool.InternalUrl
+	}
+	if target == "" {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	c.Redirect(http.StatusFound, target)
+}
+
+// EmbedCheckHandler checks whether a URL allows iframe embedding (#73).
+func EmbedCheckHandler(c *gin.Context) {
+	rawURL := strings.TrimSpace(c.Query("url"))
+	if rawURL == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": "缺少 url 参数"})
+		return
+	}
+	result := service.CheckEmbeddable(rawURL)
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
+}
+
+// ImportBookmarksHTMLHandler imports Chrome/Edge/Firefox/Safari Netscape HTML bookmarks (#25).
+func ImportBookmarksHTMLHandler(c *gin.Context) {
+	var req types.BookmarkImportRequestDto
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": err.Error()})
+		return
+	}
+	res, err := service.ImportBookmarksHTML(req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "书签导入成功", "data": res})
+}
+
+// ExportBookmarksHTMLHandler exports all categories and tools as Netscape HTML bookmarks.
+func ExportBookmarksHTMLHandler(c *gin.Context) {
+	setting := service.GetSetting()
+	htmlDoc := service.ExportBookmarksHTML(setting.Title + " Bookmarks")
+	c.Header("Content-Disposition", `attachment; filename="van-nav-bookmarks.html"`)
+	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(htmlDoc))
+}
+
+func GetSyncStateHandler(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": service.GetSyncState()})
+}
+
+func PullSyncHandler(c *gin.Context) {
+	var sinceRev int64
+	if raw := strings.TrimSpace(c.Query("since")); raw != "" {
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v >= 0 {
+			sinceRev = v
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": service.PullSync(sinceRev)})
+}
+
+func PushSyncHandler(c *gin.Context) {
+	var req types.SyncPushRequestDto
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": err.Error()})
+		return
+	}
+	res, err := service.PushSync(req)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "errorMessage": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": res})
+}
+
+// RefreshLogosHandler batch-fetches and caches missing or all tool icons (#68).
+func RefreshLogosHandler(c *gin.Context) {
+	var req types.RefreshLogosRequestDto
+	_ = c.ShouldBindJSON(&req)
+	res := service.RefreshToolLogos(req)
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "批量抓取图标完成",
+		"data":    res,
+	})
 }

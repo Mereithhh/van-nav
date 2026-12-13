@@ -1,10 +1,16 @@
-FROM --platform=$BUILDPLATFORM node:22-alpine AS frontendbuilder
-WORKDIR /app/ui
-RUN npm install -g pnpm@10
-COPY ui/package.json ui/pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile || pnpm install
-COPY ui/ ./
-RUN pnpm build
+FROM --platform=$BUILDPLATFORM node:24-alpine AS frontendbuilder
+WORKDIR /app
+RUN corepack enable && corepack prepare pnpm@10.22.0 --activate
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/ui/package.json packages/ui/
+COPY apps/web/package.json apps/web/
+RUN pnpm install --filter @van-nav/web... --frozen-lockfile || pnpm install --filter @van-nav/web...
+COPY design-systems/ ./design-systems/
+COPY packages/contracts/ ./packages/contracts/
+COPY packages/ui/ ./packages/ui/
+COPY apps/web/ ./apps/web/
+RUN mkdir -p /app/public && pnpm --filter @van-nav/web build
 
 FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS binarybuilder
 ARG TARGETOS=linux
@@ -15,7 +21,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN rm -rf /app/public && mkdir -p /app/public
-COPY --from=frontendbuilder /app/ui/build/ /app/public/
+COPY --from=frontendbuilder /app/public/ /app/public/
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o nav .
 
 FROM alpine:latest

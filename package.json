@@ -1,0 +1,43 @@
+{
+  "name": "van-nav-monorepo",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.22.0",
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=10 <11"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @van-nav/web dev",
+    "dev:ext": "pnpm --filter @van-nav/extension dev",
+    "build:contracts": "pnpm --filter @van-nav/contracts build",
+    "build:ui": "pnpm --filter @van-nav/ui build",
+    "build:web": "pnpm --filter @van-nav/web build",
+    "build:ext": "pnpm --filter @van-nav/extension build:all",
+    "build:ext:chrome": "pnpm --filter @van-nav/extension build",
+    "build:ext:firefox": "pnpm --filter @van-nav/extension build:firefox",
+    "build:ext:safari": "pnpm --filter @van-nav/extension build:safari",
+    "build": "pnpm build:contracts && pnpm build:ui && pnpm build:web",
+    "typecheck": "pnpm -r --workspace-concurrency=4 --if-present run typecheck",
+    "test:unit": "pnpm --filter @van-nav/contracts test && pnpm --filter @van-nav/web test",
+    "test:e2e": "pnpm --filter @van-nav/e2e test",
+    "test:e2e:p0": "pnpm --filter @van-nav/e2e test:p0",
+    "test:e2e:ui": "pnpm --filter @van-nav/e2e test:ui",
+    "test:e2e:ui:p0": "pnpm --filter @van-nav/e2e test:ui:p0",
+    "test:e2e:visual": "pnpm --filter @van-nav/e2e test:visual",
+    "test:e2e:ext": "pnpm --filter @van-nav/e2e test:ext",
+    "guard": "tsx ./scripts/guard.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

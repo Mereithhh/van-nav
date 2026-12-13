@@ -154,16 +154,52 @@ func GenerateId() int {
 	return int(time.Now().Unix())
 }
 
-func FilterHideTools(tools []types.Tool, cates []types.Catelog) []types.Tool {
-	result := make([]types.Tool, 0, len(tools))
-	hideCates := make(map[string]struct{})
-	for _, cate := range cates {
-		if cate.Hide {
-			hideCates[cate.Name] = struct{}{}
+func hiddenCatelogSets(cates []types.Catelog) (map[int]struct{}, map[string]struct{}) {
+	byId := make(map[int]types.Catelog, len(cates))
+	for _, c := range cates {
+		byId[c.Id] = c
+	}
+	hideIds := make(map[int]struct{})
+	hideNames := make(map[string]struct{})
+
+	isHidden := func(c types.Catelog) bool {
+		visited := map[int]bool{}
+		curr := c
+		for {
+			if curr.Hide {
+				return true
+			}
+			if curr.ParentId == nil || *curr.ParentId <= 0 || visited[curr.Id] {
+				return false
+			}
+			visited[curr.Id] = true
+			parent, ok := byId[*curr.ParentId]
+			if !ok {
+				return false
+			}
+			curr = parent
 		}
 	}
+
+	for _, c := range cates {
+		if isHidden(c) {
+			hideIds[c.Id] = struct{}{}
+			hideNames[c.Name] = struct{}{}
+		}
+	}
+	return hideIds, hideNames
+}
+
+func FilterHideTools(tools []types.Tool, cates []types.Catelog) []types.Tool {
+	result := make([]types.Tool, 0, len(tools))
+	hideIds, hideNames := hiddenCatelogSets(cates)
 	for _, tool := range tools {
-		if _, hiddenCat := hideCates[tool.Catelog]; !tool.Hide && !hiddenCat {
+		_, hiddenByName := hideNames[tool.Catelog]
+		hiddenById := false
+		if tool.CatelogId != nil {
+			_, hiddenById = hideIds[*tool.CatelogId]
+		}
+		if !tool.Hide && !hiddenByName && !hiddenById {
 			result = append(result, tool)
 		}
 	}
@@ -172,8 +208,9 @@ func FilterHideTools(tools []types.Tool, cates []types.Catelog) []types.Tool {
 
 func FilterHideCates(cates []types.Catelog) []types.Catelog {
 	result := make([]types.Catelog, 0, len(cates))
+	hideIds, _ := hiddenCatelogSets(cates)
 	for _, cate := range cates {
-		if !cate.Hide {
+		if _, hidden := hideIds[cate.Id]; !hidden {
 			result = append(result, cate)
 		}
 	}

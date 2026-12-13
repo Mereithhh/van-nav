@@ -10,10 +10,13 @@ import (
 	"github.com/mereith/nav/types"
 )
 
-// CheckToolLinks concurrently probes tools and reports dead vs alive status (#44 & MCP check_dead_links).
+// CheckToolLinks concurrently probes tools and reports dead vs alive status (#44, #68 & MCP check_dead_links).
 func CheckToolLinks(catelog string, toolIds []int, timeoutSec int) []types.LinkCheckResult {
-	if timeoutSec <= 0 || timeoutSec > 30 {
-		timeoutSec = 6
+	if timeoutSec <= 0 {
+		timeoutSec = 12
+	}
+	if timeoutSec > 60 {
+		timeoutSec = 60
 	}
 	all := GetAllTool()
 	idFilter := make(map[int]struct{}, len(toolIds))
@@ -31,9 +34,14 @@ func CheckToolLinks(catelog string, toolIds []int, timeoutSec int) []types.LinkC
 				continue
 			}
 		}
-		if !strings.HasPrefix(t.Url, "http://") && !strings.HasPrefix(t.Url, "https://") {
+		probeURL := strings.TrimSpace(t.Url)
+		if probeURL == "" {
+			probeURL = strings.TrimSpace(t.InternalUrl)
+		}
+		if !strings.HasPrefix(probeURL, "http://") && !strings.HasPrefix(probeURL, "https://") {
 			continue
 		}
+		t.Url = probeURL
 		targets = append(targets, t)
 	}
 
@@ -71,6 +79,7 @@ func CheckToolLinks(catelog string, toolIds []int, timeoutSec int) []types.LinkC
 				return
 			}
 			req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+			req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 
 			resp, err := client.Do(req)
 			res.LatencyMs = time.Since(start).Milliseconds()

@@ -21,6 +21,15 @@ type Setting struct {
 	CustomHeader          string `json:"customHeader"`
 	CustomFooter          string `json:"customFooter"`
 	FaviconFallback       string `json:"faviconFallback"`
+	// v3.0 additions
+	AdminPath         string `json:"adminPath"`
+	ThemePreset       string `json:"themePreset"`
+	GridColumns       int    `json:"gridColumns"`
+	IconMode          string `json:"iconMode"`
+	EnableShortlink   bool   `json:"enableShortlink"`
+	EnableIframeEmbed bool   `json:"enableIframeEmbed"`
+	DefaultCatelogId  int    `json:"defaultCatelogId"`
+	LayoutWidth       string `json:"layoutWidth"`
 }
 
 type Token struct {
@@ -43,22 +52,33 @@ type Img struct {
 }
 
 type Tool struct {
-	Id          int    `json:"id"`
-	Name        string `json:"name"`
-	Url         string `json:"url"`
-	InternalUrl string `json:"internalUrl"`
-	Logo        string `json:"logo"`
-	Catelog     string `json:"catelog"`
-	Desc        string `json:"desc"`
-	Sort        int    `json:"sort"`
-	Hide        bool   `json:"hide"`
+	Id          int      `json:"id"`
+	SyncUuid    string   `json:"syncUuid"`
+	Name        string   `json:"name"`
+	Url         string   `json:"url"`
+	InternalUrl string   `json:"internalUrl"`
+	Logo        string   `json:"logo"`
+	Catelog     string   `json:"catelog"`
+	CatelogId   *int     `json:"catelogId"`
+	Tags        []string `json:"tags"`
+	Desc        string   `json:"desc"`
+	Sort        int      `json:"sort"`
+	Hide        bool     `json:"hide"`
+	ShortCode   string   `json:"shortCode"`
+	OpenMode    string   `json:"openMode"`
+	UpdatedAt   string   `json:"updatedAt"`
+	Revision    int64    `json:"revision"`
 }
 
 type Catelog struct {
-	Id   int    `json:"id"`
-	Name string `json:"name"`
-	Sort int    `json:"sort"`
-	Hide bool   `json:"hide"`
+	Id        int    `json:"id"`
+	SyncUuid  string `json:"syncUuid"`
+	Name      string `json:"name"`
+	ParentId  *int   `json:"parentId"`
+	Sort      int    `json:"sort"`
+	Hide      bool   `json:"hide"`
+	UpdatedAt string `json:"updatedAt"`
+	Revision  int64  `json:"revision"`
 }
 
 type LinkCheckResult struct {
@@ -70,6 +90,14 @@ type LinkCheckResult struct {
 	Alive      bool   `json:"alive"`
 	LatencyMs  int64  `json:"latencyMs"`
 	Error      string `json:"error,omitempty"`
+}
+
+type EmbedCheckResult struct {
+	Url            string `json:"url"`
+	Embeddable     bool   `json:"embeddable"`
+	Reason         string `json:"reason,omitempty"`
+	XFrameOptions  string `json:"xFrameOptions,omitempty"`
+	FrameAncestors string `json:"frameAncestors,omitempty"`
 }
 
 type SearchEngine struct {
@@ -86,4 +114,58 @@ type SiteConfig struct {
 	Id          int  `json:"id"`
 	NoImageMode bool `json:"noImageMode"`
 	CompactMode bool `json:"compactMode"`
+}
+
+type SyncTombstone struct {
+	EntityType string `json:"entityType"`
+	SyncUuid   string `json:"syncUuid"`
+	DeletedAt  string `json:"deletedAt"`
+	Revision   int64  `json:"revision"`
+}
+
+type SyncState struct {
+	Revision     int64  `json:"revision"`
+	ToolCount    int    `json:"toolCount"`
+	CatelogCount int    `json:"catelogCount"`
+	ServerTime   string `json:"serverTime"`
+}
+
+type SyncPullResponse struct {
+	Revision   int64           `json:"revision"`
+	ServerTime string          `json:"serverTime"`
+	Tools      []Tool          `json:"tools"`
+	Catelogs   []Catelog       `json:"catelogs"`
+	Tombstones []SyncTombstone `json:"tombstones"`
+}
+
+type SyncConflict struct {
+	EntityType string `json:"entityType"`
+	SyncUuid   string `json:"syncUuid"`
+	Name       string `json:"name"`
+	Resolution string `json:"resolution"`
+	Reason     string `json:"reason"`
+}
+
+type SyncPushResponse struct {
+	Revision        int64          `json:"revision"`
+	ServerTime      string         `json:"serverTime"`
+	AppliedCatelogs int            `json:"appliedCatelogs"`
+	AppliedTools    int            `json:"appliedTools"`
+	DeletedCatelogs int            `json:"deletedCatelogs"`
+	DeletedTools    int            `json:"deletedTools"`
+	Conflicts       []SyncConflict `json:"conflicts"`
+}
+
+type BookmarkImportResult struct {
+	ImportedTools     int `json:"importedTools"`
+	SkippedDuplicates int `json:"skippedDuplicates"`
+	CreatedCatelogs   int `json:"createdCatelogs"`
+	TotalParsed       int `json:"totalParsed"`
+}
+
+type RefreshLogosResult struct {
+	Total   int `json:"total"`
+	Updated int `json:"updated"`
+	Skipped int `json:"skipped"`
+	Failed  int `json:"failed"`
 }

@@ -14,7 +14,7 @@ func GetSiteConfig() types.SiteConfig {
 		noImageMode sql.NullBool
 		compactMode sql.NullBool
 	)
-	err := database.DB.QueryRow(`SELECT id, noImageMode, compactMode FROM nav_site_config ORDER BY id ASC LIMIT 1`).
+	err := database.DB.QueryRow("SELECT `id`, `noImageMode`, `compactMode` FROM `nav_site_config` ORDER BY `id` ASC LIMIT 1").
 		Scan(&id, &noImageMode, &compactMode)
 	if err != nil {
 		logger.LogError("获取网站配置失败: %s", err)
@@ -28,9 +28,13 @@ func GetSiteConfig() types.SiteConfig {
 }
 
 func UpdateSiteConfig(data types.SiteConfig) error {
+	var firstId int
+	if err := database.DB.QueryRow("SELECT `id` FROM `nav_site_config` ORDER BY `id` ASC LIMIT 1").Scan(&firstId); err != nil {
+		return err
+	}
 	_, err := database.DB.Exec(
-		`UPDATE nav_site_config SET noImageMode = ?, compactMode = ? WHERE id = (SELECT id FROM nav_site_config ORDER BY id ASC LIMIT 1)`,
-		data.NoImageMode, data.CompactMode,
+		"UPDATE `nav_site_config` SET `noImageMode` = ?, `compactMode` = ? WHERE `id` = ?",
+		data.NoImageMode, data.CompactMode, firstId,
 	)
 	return err
 }

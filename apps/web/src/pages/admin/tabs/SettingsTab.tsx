@@ -1,0 +1,391 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Check, Save, ShieldAlert } from 'lucide-react';
+import {
+  buildCatelogTree,
+  flattenCatelogTree,
+  type IconMode,
+  type Setting,
+  type SiteConfig,
+  type ThemeMode,
+} from '@van-nav/contracts';
+import { Button, Field, Input, Select, Switch, Textarea, cn } from '@van-nav/ui';
+import { api, setCachedAdminPath } from '../../../lib/api.ts';
+import { DESIGN_PRESETS } from '../../../lib/presets.ts';
+import { applyThemeAttributes, getSavedThemeMode, savePreset } from '../../../lib/theme.ts';
+import { useToast } from '../../../lib/toast.tsx';
+import { useAdminData } from '../AdminLayout.tsx';
+
+export function SettingsTab() {
+  const { data, refresh } = useAdminData();
+  const navigate = useNavigate();
+  const toast = useToast();
+
+  const [setting, setSetting] = useState<Setting | null>(null);
+  const [siteConfig, setSiteConfig] = useState<SiteConfig>({ id: 1, noImageMode: false, compactMode: false });
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (data?.setting) setSetting(data.setting);
+    if (data?.siteConfig) setSiteConfig(data.siteConfig);
+    if (data?.user?.name) setUsername(data.user.name);
+  }, [data]);
+
+  const flatCats = useMemo(
+    () => flattenCatelogTree(buildCatelogTree(data?.catelogs ?? [])),
+    [data?.catelogs],
+  );
+
+  if (!setting) return null;
+
+  const updateField = <K extends keyof Setting>(key: K, val: Setting[K]) => {
+    setSetting((prev) => (prev ? { ...prev, [key]: val } : prev));
+  };
+
+  const previewPreset = (presetId: string) => {
+    updateField('themePreset', presetId);
+    savePreset(presetId);
+    applyThemeAttributes(getSavedThemeMode(setting.defaultTheme), presetId);
+  };
+
+  const handleSaveAll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const prevAdminPath = data?.setting?.adminPath || '/admin';
+    try {
+      setSaving(true);
+      await api.updateSetting(setting);
+      await api.updateSiteConfig(siteConfig);
+      toast.success('站点外观与系统设置已保存');
+
+      const nextAdminPath = setting.adminPath?.trim() || '/admin';
+      setCachedAdminPath(nextAdminPath);
+      await refresh();
+      if (nextAdminPath !== prevAdminPath) {
+        navigate(`${nextAdminPath}/settings`, { replace: true });
+      }
+    } catch (err) {
+      toast.error((err as Error).message || '保存设置失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!username.trim() || !password.trim()) {
+      toast.error('请填写新用户名和新密码');
+      return;
+    }
+    try {
+      await api.updateUser({
+        id: data?.user?.id || 1,
+        name: username.trim(),
+        password: password.trim(),
+      });
+      setPassword('');
+      toast.success('管理员账号密码已更新');
+      await refresh();
+    } catch (err) {
+      toast.error((err as Error).message || '更新账号失败');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="vn-display text-lg font-semibold">外观、设计语言与系统设置</h2>
+          <p className="text-xs text-[var(--vn-fg-muted)]">
+            统一定制设计预设、PC 端网格列数、图标加载策略、自定义管理后台路径、短链及页内嵌入开关
+          </p>
+        </div>
+        <Button
+          type="submit"
+          form="settings-main-form"
+          variant="primary"
+          loading={saving}
+          data-testid="save-settings-btn"
+        >
+          <Save className="h-4 w-4" />
+          保存全部设置
+        </Button>
+      </div>
+
+      <form id="settings-main-form" onSubmit={handleSaveAll} className="space-y-6">
+        {/* 1. Design System Presets */}
+        <section className="vn-surface p-5 space-y-4">
+          <div>
+            <h3 className="text-sm font-semibold">设计语言主题预设（Design System）</h3>
+            <p className="text-xs text-[var(--vn-fg-muted)]">
+              基于语义化 Token 体系，点击卡片即可实时预览，前后台深浅色完全统一
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            {DESIGN_PRESETS.map((p) => {
+              const active = setting.themePreset === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  data-testid={`preset-card-${p.id}`}
+                  onClick={() => previewPreset(p.id)}
+                  className={cn(
+                    'text-left p-3.5 rounded-[var(--vn-radius-md)] border transition-all cursor-pointer space-y-2',
+                    active
+                      ? 'border-[var(--vn-accent)] bg-[var(--vn-accent-soft)]/50 shadow-[var(--vn-shadow-sm)]'
+                      : 'border-[var(--vn-border)] bg-[var(--vn-surface)] hover:border-[var(--vn-border-strong)]',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold">{p.name}</span>
+                    {active && <Check className="h-4 w-4 text-[var(--vn-accent)]" />}
+                  </div>
+                  <div className="text-xs text-[var(--vn-fg-muted)]">{p.tagline}</div>
+                  <div className="flex items-center gap-1.5 pt-1">
+                    {[p.preview.lightBg, p.preview.lightAccent, p.preview.darkBg, p.preview.darkAccent].map(
+                      (sw, idx) => (
+                        <span
+                          key={idx}
+                          className="h-4 w-4 rounded-full border border-[var(--vn-border-strong)]"
+                          style={{ backgroundColor: sw }}
+                        />
+                      ),
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 2. Layout, Columns & Icon Mode */}
+        <section className="vn-surface p-5 space-y-4">
+          <h3 className="text-sm font-semibold">布局、列数与图标模式</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Field label="PC 端卡片列数" hint="自定义桌面端网格列数">
+              <Select
+                data-testid="setting-grid-columns"
+                value={String(setting.gridColumns ?? 0)}
+                onChange={(e) => updateField('gridColumns', Number(e.target.value))}
+              >
+                <option value="0">自动响应式（推荐）</option>
+                <option value="3">固定 3 列</option>
+                <option value="4">固定 4 列</option>
+                <option value="5">固定 5 列</option>
+                <option value="6">固定 6 列</option>
+              </Select>
+            </Field>
+
+            <Field label="图标加载模式" hint="按需减少服务器带宽占用">
+              <Select
+                data-testid="setting-icon-mode"
+                value={setting.iconMode || 'cached'}
+                onChange={(e) => updateField('iconMode', e.target.value as IconMode)}
+              >
+                <option value="cached">服务端缓存（/api/img）</option>
+                <option value="direct">直链 / 第三方图标源</option>
+                <option value="none">无图标极简模式</option>
+              </Select>
+            </Field>
+
+            <Field label="默认明暗主题">
+              <Select
+                value={setting.defaultTheme || 'system'}
+                onChange={(e) => updateField('defaultTheme', e.target.value as ThemeMode)}
+              >
+                <option value="system">跟随系统</option>
+                <option value="light">浅色模式</option>
+                <option value="dark">暗色模式</option>
+              </Select>
+            </Field>
+
+            <Field label="第三方图标回退模板" hint="支持 {host} 占位符">
+              <Input
+                value={setting.faviconFallback || ''}
+                onChange={(e) => updateField('faviconFallback', e.target.value)}
+                placeholder="letter 或 https://icon.horse/icon/{host}"
+              />
+            </Field>
+
+            <Field label="主页默认展示分类" hint="打开首页默认选中该分类">
+              <Select
+                value={String(setting.defaultCatelogId ?? 0)}
+                onChange={(e) => updateField('defaultCatelogId', Number(e.target.value))}
+              >
+                <option value="0">全部工具（默认）</option>
+                {flatCats.map((c) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {'— '.repeat(c.depth)}
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+
+            <Field label="主页内容宽度" hint="调整大屏两侧留白">
+              <Select
+                value={setting.layoutWidth || 'normal'}
+                onChange={(e) =>
+                  updateField('layoutWidth', e.target.value as 'normal' | 'wide' | 'full')
+                }
+              >
+                <option value="normal">标准居中（1440px）</option>
+                <option value="wide">宽屏沉浸（1720px）</option>
+                <option value="full">铺满全宽（100%）</option>
+              </Select>
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div className="flex items-center justify-between p-3 rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)]">
+              <div>
+                <div className="text-sm font-medium">精简紧凑模式</div>
+                <div className="text-xs text-[var(--vn-fg-muted)]">缩小卡片内边距，单屏展示更多工具</div>
+              </div>
+              <Switch
+                checked={siteConfig.compactMode}
+                onCheckedChange={(v) => setSiteConfig((p) => ({ ...p, compactMode: v }))}
+              />
+            </div>
+            <div className="flex items-center justify-between p-3 rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)]">
+              <div>
+                <div className="text-sm font-medium">全局无图模式（旧开关兼容）</div>
+                <div className="text-xs text-[var(--vn-fg-muted)]">强制隐藏全部卡片图标</div>
+              </div>
+              <Switch
+                checked={siteConfig.noImageMode}
+                onCheckedChange={(v) => setSiteConfig((p) => ({ ...p, noImageMode: v }))}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Routing, Security & Capabilities (#71, #30, #73) */}
+        <section className="vn-surface p-5 space-y-4">
+          <h3 className="text-sm font-semibold">站点信息、安全路径与高级能力</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="站点标题">
+              <Input
+                value={setting.title}
+                onChange={(e) => updateField('title', e.target.value)}
+              />
+            </Field>
+            <Field label="自定义管理后台路径" hint="修改后 /admin 将返回 404">
+              <Input
+                data-testid="setting-admin-path"
+                value={setting.adminPath || '/admin'}
+                onChange={(e) => updateField('adminPath', e.target.value)}
+                placeholder="/admin"
+              />
+            </Field>
+            <Field label="Favicon 地址">
+              <Input
+                value={setting.favicon}
+                onChange={(e) => updateField('favicon', e.target.value)}
+              />
+            </Field>
+            <Field label="备案号 / 底部文案">
+              <Input
+                value={setting.govRecord}
+                onChange={(e) => updateField('govRecord', e.target.value)}
+              />
+            </Field>
+          </div>
+
+          {setting.adminPath && setting.adminPath !== '/admin' && (
+            <div className="flex items-center gap-2 p-3 rounded-[var(--vn-radius-sm)] bg-[var(--vn-warning-soft)] text-[var(--vn-warning)] text-xs">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              <span>
+                已启用自定义后台路径 <code className="vn-mono font-semibold">{setting.adminPath}</code>，保存后旧地址{' '}
+                <code className="vn-mono">/admin</code> 将返回 404，请牢记新路径（或通过 <code className="vn-mono">/login</code> 自动跳转）。
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {(
+              [
+                ['enableShortlink', '启用自定义短链 (/s/:slug)', '允许通过短链快速 302 跳转'],
+                ['enableIframeEmbed', '启用页内 iframe 嵌入', '卡片悬停支持页内预览，带安全头降级'],
+                ['privateMode', '全站隐私模式', '未登录访问首页自动跳转登录页'],
+                ['jumpTargetBlank', '默认新标签打开', '工具打开方式为默认时生效'],
+                ['enableSearchEngine', '显示外部搜索引擎', '首页搜索时展示搜索引擎直达'],
+                ['hideAdmin', '隐藏首页后台入口', '首页右上角隐藏登录/后台按钮'],
+                ['hideToggleJumpTarget', '隐藏顶部跳转切换按钮', '首页顶部隐藏新标签/当前页切换'],
+                ['hideGithub', '隐藏页脚 GitHub 链接', '保持更纯净的个人主页'],
+                ['hideThemeSwitch', '隐藏明暗切换按钮', '固定使用站点默认主题'],
+              ] as const
+            ).map(([key, label, sub]) => (
+              <div
+                key={key}
+                className="flex items-center justify-between gap-2 p-3 rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)]"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-[var(--vn-fg)]">{label}</div>
+                  <div className="text-[11px] text-[var(--vn-fg-muted)]">{sub}</div>
+                </div>
+                <Switch
+                  checked={Boolean(setting[key])}
+                  onCheckedChange={(v) => updateField(key, v)}
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 4. Custom CSS / Header / Footer */}
+        <section className="vn-surface p-5 space-y-4">
+          <h3 className="text-sm font-semibold">自定义注入（CSS / 公告 / 页脚）</h3>
+          <Field label="自定义 CSS">
+            <Textarea
+              value={setting.customCSS}
+              onChange={(e) => updateField('customCSS', e.target.value)}
+              placeholder=":root { --vn-radius-md: 16px; }"
+              className="vn-mono text-xs"
+            />
+          </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="顶部公告 HTML">
+              <Textarea
+                value={setting.customHeader}
+                onChange={(e) => updateField('customHeader', e.target.value)}
+                rows={2}
+              />
+            </Field>
+            <Field label="底部自定义 HTML">
+              <Textarea
+                value={setting.customFooter}
+                onChange={(e) => updateField('customFooter', e.target.value)}
+                rows={2}
+              />
+            </Field>
+          </div>
+        </section>
+      </form>
+
+      {/* 5. Account password update */}
+      <form onSubmit={handleUpdateAccount} className="vn-surface p-5 space-y-4">
+        <h3 className="text-sm font-semibold">管理员账号与密码</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+          <Field label="管理员用户名">
+            <Input value={username} onChange={(e) => setUsername(e.target.value)} required />
+          </Field>
+          <Field label="新密码">
+            <Input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="输入新密码"
+              required
+            />
+          </Field>
+          <Button type="submit" variant="outline">
+            更新管理员凭据
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}

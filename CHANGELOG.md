@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.0.0] - 2026-12-13
+
+### 🚀 Architecture & Toolchain Modernization
+
+- **Monorepo 与契约先行**：建立 `pnpm-workspace.yaml` + `mise.toml` + `AGENTS.md` + `CONTEXT.md`，抽离零依赖共享契约包 `packages/contracts`（类型、多级树算法、Netscape HTML 解析/导出、三方书签同步引擎、HTTP Client）。
+- **语义化 Design System & 静态守卫**：彻底移除 Ant Design，基于 Tailwind v4 + Radix UI + `--vn-*` 语义 Token 重写前后台应用 (`apps/web` + `packages/ui`)；内置 4 套可移植设计语言预设（`studio` / `editorial` / `glass` / `terminal`），前后台统一明暗模式；新增 `scripts/guard.ts` 校验主题包契约、禁止硬编码色与跨包依赖。
+- **跨浏览器扩展 (`apps/extension`)**：使用 WXT 一套代码构建 Chrome/Edge/Brave/Arc (MV3)、Firefox、Safari 扩展，内置一键 JSON 配对、Omnibox (`vn`) 检索、右键菜单、快捷键收藏与三方合并双向书签同步引擎（解决 ext `#2`, `#4`, `#6`, `#7`, `#8`）。
+- **分层 E2E 与 CI**：新增独立 `e2e/` workspace，每 worker 独立临时 SQLite + 动态端口启动真实二进制，覆盖 Vitest API/MCP/Sync 黑盒测试、Playwright 前后台 UI、4 主题多端视觉检查、Chrome MV3 扩展实测，并配置完整 GitHub Actions PR CI。
+
+### ✨ New Features (Open Issues Addressed)
+
+- **多级嵌套分类 (#78 / ext#7)**：支持任意层级 `parentId` 树、防循环引用校验、删除父分类自动重挂子分类、级联隐藏。
+- **多标签系统 (#88)**：每个工具支持多标签，首页支持标签快速筛选与拼音搜索联动。
+- **Chrome/Firefox/Safari HTML 书签导入导出 (#25)**：支持前端本地解析预览与服务端批量导入/导出，自动保留多级文件夹结构与 URL 去重。
+- **双向增量书签同步协议**：新增 `/api/admin/sync/{state,pull,push}`、单调 `revision`、删除 `tombstones` 与 4 种冲突策略（`newest_wins` / `server_wins` / `client_wins` / `merge`）。
+- **自定义 Admin 路径 (#71)**：支持后台设置或 `--admin-path` / `VAN_NAV_ADMIN_PATH`，非默认路径时自动对 `/admin*` 返回 404 且不向未登录访客泄露路径。
+- **自定义短链 (#30)**：支持 `/s/:slug` 302 跳转（含 `?mode=internal` 内网直达）。
+- **iframe 页内嵌入 (#73)**：支持单工具 `openMode: iframe` 及首页快捷预览，后端 `/api/embed-check` 自动探测 `X-Frame-Options` / CSP 并提供友好降级打开。
+- **PC 列数自定义、图标模式与 MySQL/MariaDB 支持 (#119)**：支持自定义桌面端 3–6 列或自动响应式、图标模式切换（服务端缓存 / 直链图源 / 无图标）、以及 `--db-driver mysql` / `VAN_NAV_DB_DRIVER=mysql` 多数据库驱动。
+- **体验与历史痛点修复 (#68)**：支持**纯内网工具**（外网链接留空、仅填内网链接即可保存并正常检测/跳转）；后台新增**批量抓取/补全图标**（`POST /api/admin/refreshLogos`）并增强深路径与子域名图标探测；死链检测默认超时提升至 12s 并支持后台自定义超时（10s–60s）；新增**默认首页分类**、**主页宽度调节**（标准/宽屏/全宽）、**顶部新标签/当前页切换按钮**、添加工具弹窗**内联新建分类**，并修复底部内容被遮挡无法滚动的问题。
+- **MCP Server v3.0**：升级至 10 个工具，新增 `import_bookmarks_html`、`get_sync_state`，全面支持 `parent_id`、`tags`、`short_code`、`open_mode`。
+
 ## [2.0.0] - 2026-12-13
 
 ### 🚀 Features

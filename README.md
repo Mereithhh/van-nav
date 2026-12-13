@@ -1,49 +1,73 @@
-# Van Nav
+# Van Nav v3.0
 
-一个轻量、简洁、单二进制开箱即用的个人导航站，支持拼音模糊搜索、外网/内网双地址切换、死链检测、图标自动抓取与本地上传、隐私模式，以及原生 **MCP Server**（AI Agent 直连）。配套[浏览器插件](https://github.com/Mereithhh/van-nav-extension)和 REST API。[在线体验](https://demo-tools.mereith.com)
+一个现代化、轻量、单二进制开箱即用的个人导航站与跨浏览器书签同步中枢。
 
-## 预览
+核心能力：
+- **多级嵌套分类 + 多标签（Tag）**：完整对应浏览器书签文件夹树，支持任意层级嵌套与跨分类标签筛选。
+- **跨浏览器扩展 & 双向增量书签同步**：内置 WXT 扩展（一键构建 Chrome / Edge / Brave / Arc / Firefox / Safari），支持三方合并双向同步、冲突策略选择、一键 JSON 配对、地址栏 Omnibox (`vn 关键词`) 与 `Alt+Shift+V` 快捷收藏。
+- **Netscape HTML 书签导入 / 导出**：直接拖拽导入 Chrome / Edge / Firefox / Safari 导出的 `.html` 书签并预览层级结构。
+- **语义化 Design System（4 套内置主题预设）**：彻底去除 Ant Design，基于 Tailwind v4 + Radix UI + `--vn-*` 语义 Token 重写前后台，内置 `Studio Precision`、`Warm Editorial`、`Spatial Glass`、`Mission Terminal` 4 套主题且前后台完整支持明暗切换。
+- **安全与高级能力**：自定义管理后台路径（旧 `/admin` 自动 404）、自定义短链 `/s/:slug`（支持 `?mode=internal`）、页内 iframe 嵌入（自动探测 `X-Frame-Options` / CSP 并提供降级打开）、外网/内网双地址切换、PC 列数与图标加载模式（缓存 / 直链 / 无图）、死链巡检、隐私模式。
+- **多数据库驱动**：默认零配置纯 Go SQLite，也支持通过 `--db-driver mysql --db-dsn ...` 接入 MySQL / MariaDB。
+- **原生 MCP Server（10 个工具）**：支持 Streamable HTTP (`/mcp`) 与 `--mcp-stdio`，供 Claude Code / Cursor / Antigravity 直接管理书签、导入 HTML 与查看同步状态。
 
-### PC
+## 快速部署
 
-<img src="images/pc_preview.png" alt="PC" style="width: 100%;"/>
+### Docker（默认 SQLite）
 
-### PAD
+```bash
+docker run -d --name tools --restart always \
+  -p 6412:6412 \
+  -v /path/to/your/data:/app/data \
+  mereith/van-nav:latest
+```
 
-<img src="images/pad_preview.png" alt="PAD" style="width: 100%;"/>
+### 使用 MySQL / MariaDB 与自定义管理后台路径
 
-### PHONE
+```bash
+./van-nav \
+  --port 6412 \
+  --db-driver mysql \
+  --db-dsn "user:pass@tcp(127.0.0.1:3306)/vannav?charset=utf8mb4&parseTime=true" \
+  --admin-path /manage-x9k2
+```
 
-<img src="images/phone_preview.png" alt="PHONE" style="width: 100%;"/>
+也可通过环境变量配置：`VAN_NAV_DB_DRIVER`、`VAN_NAV_DB_DSN`、`VAN_NAV_ADMIN_PATH`。
 
-### 后台设置
+## 跨浏览器扩展安装与配对
 
-<img src="images/login.jpg" alt="登录" style="width: 100%;"/>
+扩展源码位于 [apps/extension](apps/extension)，共享 `@van-nav/contracts` 协议与同步引擎：
 
-<img src="images/admin.jpg" alt="后台设置" style="width: 100%;"/>
+```bash
+pnpm install
+pnpm build:ext
+# 产物位置：
+# - Chrome / Edge / Brave / Arc: apps/extension/.output/chrome-mv3
+# - Firefox:                     apps/extension/.output/firefox-mv2
+# - Safari:                      apps/extension/.output/safari-mv2 (macOS 可运行 scripts/package-safari.sh 生成 Xcode 工程)
+```
 
-### 交流群
+配对步骤：登录 Van Nav 后台 → **书签导入与同步** → 点击「一键复制扩展配对 JSON」→ 在扩展设置页粘贴解析并测试连接即可。
 
-<img src="images/qqqun.jpg" alt="交流群" style="height: 200px;"/>
+## Monorepo 架构与开发命令
 
-> QQ 交流群：873773083
+参考 `nexu-io/open-design` 工程范式组织：
 
-## 使用技巧与快捷键
+- `packages/contracts`：前后端/扩展/E2E 共享的类型、分类树算法、Netscape HTML 解析/导出、三方书签同步规划器、HTTP 客户端。
+- `design-systems/`：可移植设计语言主题包（`manifest.json` + `DESIGN.md` + `tokens.css`），由 `scripts/guard.ts` 校验 Token 契约与禁止硬编码色。
+- `packages/ui`：基于 Radix UI 的语义 Token 原语组件库。
+- `apps/web`：React 19 + Vite 6 + Tailwind v4 前后台应用（打包至 `public/` 由 Go 单二进制嵌入）。
+- `apps/extension`：WXT 跨浏览器扩展。
+- `e2e/`：分层端到端测试（Vitest 黑盒 API/MCP/同步 + Playwright 功能 UI + 4 主题多端视觉检查 + Chrome MV3 扩展实测）。
 
-- 在首页直接敲击任意字母/数字/汉字，即可自动聚焦搜索框开始检索（支持拼音首字母、URL、内网地址、描述匹配）。
-- 搜索结果按 `Enter` 直接打开第一个卡片；按 `Ctrl + 1~9`（macOS 为 `Cmd + 1~9`）直接打开对应编号卡片。
-- 鼠标悬停卡片右上角可一键**复制链接**；已登录管理员还可在首页直接**快捷编辑**卡片。
-- 当任意工具配置了「内网网址」时，首页顶部会出现 **外网 / 内网模式切换** 按钮，一键切换打开内网地址。
-- 后台「工具管理」支持**一键批量检测死链**并快速选中异常链接批量清理，支持 `Ctrl+V` 粘贴或上传本地图片作为 Logo。
+```bash
+make test       # Go 竞态测试 + Guard 守卫 + 全仓 Typecheck + 单元测试
+make build      # 构建 Web 并嵌入编译单文件二进制
+make build-ext  # 构建 Chrome / Firefox / Safari 扩展
+make test-e2e   # 运行 Vitest + Playwright UI + Visual + Extension 全量 E2E
+```
 
-## MCP Server（AI Agent 原生接入）
-
-Van Nav v2.0 原生内置 **MCP Server**（Model Context Protocol `2025-03-26`），同时支持远程 **Streamable HTTP** 与本地 **stdio** 两种接入方式，可让 Claude Code、Cursor、Antigravity 等 AI Agent 直接查询、增删改书签、管理分类或检测死链。
-
-### 1. Streamable HTTP（推荐，远程直连）
-
-1. 登录后台 → **API Token** → 新建一个 Token（例如 `claude-mcp`）。
-2. 在 AI 客户端 MCP 配置中添加：
+## 原生 MCP Server（10 个内置工具）
 
 ```json
 {
@@ -59,182 +83,8 @@ Van Nav v2.0 原生内置 **MCP Server**（Model Context Protocol `2025-03-26`�
 }
 ```
 
-### 2. stdio 模式（本地直连 SQLite）
+内置工具：`list_tools`、`search_tools`、`add_tool`、`update_tool`、`delete_tool`、`list_catelogs`、`manage_catelog`、`check_dead_links`、`import_bookmarks_html`、`get_sync_state`。
 
-```json
-{
-  "mcpServers": {
-    "van-nav": {
-      "command": "/usr/local/bin/van-nav",
-      "args": ["--mcp-stdio", "--db", "/path/to/data/nav.db"]
-    }
-  }
-}
-```
+## License
 
-### 内置 MCP Tools（8 个）
-
-| Tool | 说明 |
-| --- | --- |
-| `list_tools` | 列出所有工具，支持按分类、关键词、隐藏状态过滤 |
-| `search_tools` | 按关键词检索名称、网址、内网地址、描述、分类 |
-| `add_tool` | 新增工具（分类不存在时自动创建，留空 Logo 后台异步抓取） |
-| `update_tool` | 按 ID 局部或完整更新工具（未传字段保持原值） |
-| `delete_tool` | 按 ID 删除工具并清理对应缓存图标 |
-| `list_catelogs` | 列出所有分类（含排序与隐藏状态） |
-| `manage_catelog` | 新增 / 修改 / 删除分类 |
-| `check_dead_links` | 并发检测全站或指定分类/ID 的链接可达性与延迟 |
-
-## REST API
-
-所有 `/api/admin/*` 接口均使用后台创建的 API Token 或登录 JWT，在请求头传入 `Authorization: Bearer <TOKEN>`（亦兼容直接传 `<TOKEN>`）：
-
-| 方法与路径 | 说明 |
-| --- | --- |
-| `GET /api/` | 获取首页工具、分类与站点设置（隐私模式未登录返回 `authRequired: true`） |
-| `POST /api/login` | 登录获取 JWT（`{"name":"admin","password":"..."}`） |
-| `GET /api/img?url=<encoded>` | 读取缓存图标（自动按内容嗅探 PNG/SVG/WEBP/ICO MIME） |
-| `GET /api/admin/all` | 获取后台全量数据（工具、分类、Token、用户、设置） |
-| `POST /api/admin/tool` | 新增工具（支持 `internalUrl`、`sort`、`hide`） |
-| `PUT /api/admin/tool/:id` | 更新工具 |
-| `DELETE /api/admin/tool/:id` | 删除工具 |
-| `PUT /api/admin/tools/sort` | 批量更新工具排序 |
-| `POST /api/admin/catelog` / `PUT` / `DELETE` | 分类增删改 |
-| `PUT /api/admin/setting` | 更新站点设置 |
-| `POST /api/admin/checkLinks` | 并发检测死链（`{"catelog":"...", "toolIds":[...], "timeoutSec":8}`） |
-| `GET /api/admin/exportTools` / `POST /api/admin/importTools` | 导入导出 JSON |
-| `POST /api/admin/apiToken` / `DELETE /api/admin/apiToken/:id` | 管理 API Token |
-
-> 完整旧版参考：[API 文档](https://van-nav-api.mereith.dev)
-
-## CHANGELOG
-
-具体请看 [CHANGELOG.md](CHANGELOG.md)
-
-## 安装方法
-
-### Docker
-
-```bash
-docker run -d --name tools --restart always -p 6412:6412 -v /path/to/your/data:/app/data mereith/van-nav:latest
-```
-
-打开浏览器 [http://localhost:6412](http://localhost:6412) 即可访问。
-
-- 默认端口 `6412`
-- 默认账号密码 `admin` / `admin`，首次运行后请进入后台修改
-- 数据库会自动创建在 `./data/nav.db`（支持 `-db <path>` 自定义路径）
-
-### 可执行文件
-
-下载 Release 中对应平台的二进制文件，直接运行即可：
-
-```bash
-./nav -port 6412 -addr 0.0.0.0 -db ./data/nav.db
-```
-
-- 启动时添加 `-port <port>` 可指定监听端口，`-addr <ip>` 指定绑定地址，`-db <path>` 指定 SQLite 数据库路径。
-- 启动时添加 `-mcp-stdio` 可直接以 MCP stdio 模式运行。
-
-### Nginx 反向代理
-
-> 其中 `<yourhost>` 和 `<your-cert-path>` 替换成你自己的配置。
-
-```nginx
-server {
-    listen 80;
-    server_name <yourhost>;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    server_name <yourhost>;
-
-    ssl_certificate <your-cert-path>;
-    ssl_certificate_key <your-key-path>;
-    ssl_verify_client off;
-    proxy_ssl_verify off;
-    location / {
-        proxy_pass http://127.0.0.1:6412;
-        proxy_set_header Host $http_host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_redirect off;
-        proxy_set_header Upgrade $http_upgrade;
-    }
-}
-```
-
-### systemd 服务
-
-1. 复制二进制文件到 `/usr/local/bin/nav`，并加上执行权限 `chmod +x /usr/local/bin/nav`
-2. 新建 `/usr/lib/systemd/system/VanNav.service`：
-
-```ini
-[Unit]
-Description=VanNav
-Documentation=https://github.com/Mereithhh/van-nav
-After=network.target
-Wants=network.target
-
-[Service]
-WorkingDirectory=/usr/local/bin
-ExecStart=/usr/local/bin/nav
-Restart=on-abnormal
-RestartSec=5s
-KillMode=mixed
-
-StandardOutput=null
-StandardError=syslog
-
-[Install]
-WantedBy=multi-user.target
-```
-
-3. 启动并设为开机自启：
-
-```bash
-sudo systemctl daemon-reload && sudo systemctl enable --now VanNav.service
-```
-
-## 浏览器插件
-
-具体请看：[浏览器插件仓库](https://github.com/Mereithhh/van-nav-extension)
-
-## FAQ
-
-- 忘记密码了怎么办：[看这里](https://github.com/Mereithhh/van-nav/issues/36)
-
-## 参与开发
-
-后端采用 Go (Gin + pure-Go SQLite `modernc.org/sqlite`)，前端采用 Vite + React 18 + TypeScript + Ant Design 5 + Tailwind CSS。
-
-```bash
-# 运行全部后端与类型检查测试
-make test
-
-# 开发模式（分别启动 API 与 Vite 热更新）
-make run-api
-make run-ui
-
-# 打包单二进制（前端构建 + go:embed）
-make build
-```
-
-## 状态
-
-- [x] 多平台构建流水线 & Docker 多架构镜像
-- [x] 原生内置 MCP Server（Streamable HTTP `/mcp` + `--mcp-stdio`）
-- [x] 定制化 Logo、标题、公告、页脚与自定义 CSS
-- [x] 外网 / 内网双地址支持与首页一键切换
-- [x] 批量死链检测与快捷清理
-- [x] 导入导出功能（完整保留排序、隐藏、内网地址）
-- [x] 暗色主题、系统主题实时监听与默认主题配置
-- [x] 隐私模式（未登录自动跳转登录页）
-- [x] 首页卡片悬停快捷复制链接与管理员快捷编辑
-- [x] 图标自动异步抓取、内容 MIME 嗅探、本地上传/剪贴板粘贴与首字母兜底头像
-- [x] 拼音模糊搜索、快捷键打开与搜索引擎开关
-- [x] 浏览器插件与 REST API
-- [ ] 国际化
+MIT

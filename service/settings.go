@@ -2,11 +2,56 @@ package service
 
 import (
 	"database/sql"
+	"fmt"
+	"regexp"
+	"strings"
 
 	"github.com/mereith/nav/database"
 	"github.com/mereith/nav/logger"
 	"github.com/mereith/nav/types"
 )
+
+var (
+	adminPathOverride string
+	validAdminPathRe  = regexp.MustCompile(`^/[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$`)
+	reservedPaths     = map[string]bool{
+		"/api":   true,
+		"/mcp":   true,
+		"/s":     true,
+		"/login": true,
+	}
+)
+
+func SetAdminPathOverride(p string) {
+	adminPathOverride = strings.TrimSpace(p)
+}
+
+func NormalizeAdminPath(raw string) (string, error) {
+	p := strings.TrimSpace(raw)
+	if p == "" || p == "/" {
+		return "/admin", nil
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	p = strings.TrimRight(p, "/")
+	if reservedPaths[strings.ToLower(p)] {
+		return "", fmt.Errorf("管理后台路径不能使用保留路径 %s", p)
+	}
+	if !validAdminPathRe.MatchString(p) {
+		return "", fmt.Errorf("管理后台路径仅支持 / 后跟 2-64 位字母、数字、连字符或下划线")
+	}
+	return p, nil
+}
+
+func EffectiveAdminPath() string {
+	if adminPathOverride != "" {
+		if p, err := NormalizeAdminPath(adminPathOverride); err == nil {
+			return p
+		}
+	}
+	return GetSetting().AdminPath
+}
 
 func defaultSetting() types.Setting {
 	return types.Setting{
@@ -21,13 +66,21 @@ func defaultSetting() types.Setting {
 		JumpTargetBlank:       true,
 		HideThemeSwitch:       false,
 		DisableTimeBasedTheme: false,
-		DefaultTheme:          "light",
+		DefaultTheme:          "system",
 		EnableSearchEngine:    true,
 		PrivateMode:           false,
 		CustomCSS:             "",
 		CustomHeader:          "",
 		CustomFooter:          "",
 		FaviconFallback:       "letter",
+		AdminPath:             "/admin",
+		ThemePreset:           "studio",
+		GridColumns:           0,
+		IconMode:              "cached",
+		EnableShortlink:       true,
+		EnableIframeEmbed:     true,
+		DefaultCatelogId:      0,
+		LayoutWidth:           "normal",
 	}
 }
 
@@ -45,17 +98,22 @@ func nullStr(v sql.NullString, fallback string) string {
 	return v.String
 }
 
+func nullInt(v sql.NullInt64, fallback int) int {
+	if !v.Valid {
+		return fallback
+	}
+	return int(v.Int64)
+}
+
 func GetSetting() types.Setting {
-	query := `
-		SELECT
-			id, favicon, title, govRecord, logo192, logo512,
-			hideAdmin, hideGithub, hideToggleJumpTarget, jumpTargetBlank,
-			hideThemeSwitch, disableTimeBasedTheme, defaultTheme,
-			enableSearchEngine, privateMode, customCSS, customHeader, customFooter, faviconFallback
-		FROM nav_setting
-		ORDER BY id ASC
-		LIMIT 1;
-	`
+	query := "SELECT " +
+		"`id`, `favicon`, `title`, `govRecord`, `logo192`, `logo512`, " +
+		"`hideAdmin`, `hideGithub`, `hideToggleJumpTarget`, `jumpTargetBlank`, " +
+		"`hideThemeSwitch`, `disableTimeBasedTheme`, `defaultTheme`, " +
+		"`enableSearchEngine`, `privateMode`, `customCSS`, `customHeader`, `customFooter`, `faviconFallback`, " +
+		"`adminPath`, `themePreset`, `gridColumns`, `iconMode`, `enableShortlink`, `enableIframeEmbed`, `defaultCatelogId`, `layoutWidth` " +
+		"FROM `nav_setting` ORDER BY `id` ASC LIMIT 1"
+
 	var (
 		id                    int
 		favicon, title        sql.NullString
@@ -73,27 +131,63 @@ func GetSetting() types.Setting {
 		customHeader          sql.NullString
 		customFooter          sql.NullString
 		faviconFallback       sql.NullString
+		adminPath             sql.NullString
+		themePreset           sql.NullString
+		gridColumns           sql.NullInt64
+		iconMode              sql.NullString
+		enableShortlink       sql.NullBool
+		enableIframeEmbed     sql.NullBool
+		defaultCatelogId      sql.NullInt64
+		layoutWidth           sql.NullString
 	)
 
-	// Fixed #118: previously passed extra argument 0 to a 0-placeholder query
 	err := database.DB.QueryRow(query).Scan(
 		&id, &favicon, &title, &govRecord, &logo192, &logo512,
 		&hideAdmin, &hideGithub, &hideToggleJumpTarget, &jumpTargetBlank,
 		&hideThemeSwitch, &disableTimeBasedTheme, &defaultTheme,
 		&enableSearchEngine, &privateMode, &customCSS, &customHeader, &customFooter, &faviconFallback,
+		&adminPath, &themePreset, &gridColumns, &iconMode, &enableShortlink, &enableIframeEmbed,
+		&defaultCatelogId, &layoutWidth,
 	)
 	if err != nil {
 		logger.LogError("获取配置失败: %s", err)
 		return defaultSetting()
 	}
 
-	dt := nullStr(defaultTheme, "light")
+	dt := nullStr(defaultTheme, "system")
 	if dt == "" {
-		dt = "light"
+		dt = "system"
 	}
 	ff := nullStr(faviconFallback, "letter")
 	if ff == "" {
 		ff = "letter"
+	}
+	ap := nullStr(adminPath, "/admin")
+	if adminPathOverride != "" {
+		if norm, nerr := NormalizeAdminPath(adminPathOverride); nerr == nil {
+			ap = norm
+		}
+	} else if norm, nerr := NormalizeAdminPath(ap); nerr == nil {
+		ap = norm
+	} else {
+		ap = "/admin"
+	}
+	tp := nullStr(themePreset, "studio")
+	if tp == "" {
+		tp = "studio"
+	}
+	im := nullStr(iconMode, "cached")
+	if im != "cached" && im != "direct" && im != "none" {
+		im = "cached"
+	}
+	cols := nullInt(gridColumns, 0)
+	if cols < 0 || cols > 8 {
+		cols = 0
+	}
+
+	lw := nullStr(layoutWidth, "normal")
+	if lw != "normal" && lw != "wide" && lw != "full" {
+		lw = "normal"
 	}
 
 	return types.Setting{
@@ -116,31 +210,66 @@ func GetSetting() types.Setting {
 		CustomHeader:          nullStr(customHeader, ""),
 		CustomFooter:          nullStr(customFooter, ""),
 		FaviconFallback:       ff,
+		AdminPath:             ap,
+		ThemePreset:           tp,
+		GridColumns:           cols,
+		IconMode:              im,
+		EnableShortlink:       nullBool(enableShortlink, true),
+		EnableIframeEmbed:     nullBool(enableIframeEmbed, true),
+		DefaultCatelogId:      nullInt(defaultCatelogId, 0),
+		LayoutWidth:           lw,
 	}
 }
 
 func UpdateSetting(data types.Setting) error {
 	if data.DefaultTheme == "" {
-		data.DefaultTheme = "light"
+		data.DefaultTheme = "system"
 	}
 	if data.FaviconFallback == "" {
 		data.FaviconFallback = "letter"
 	}
-	query := `
-		UPDATE nav_setting
-		SET
-			favicon = ?, title = ?, govRecord = ?, logo192 = ?, logo512 = ?,
-			hideAdmin = ?, hideGithub = ?, hideToggleJumpTarget = ?, jumpTargetBlank = ?,
-			hideThemeSwitch = ?, disableTimeBasedTheme = ?, defaultTheme = ?,
-			enableSearchEngine = ?, privateMode = ?, customCSS = ?, customHeader = ?, customFooter = ?, faviconFallback = ?
-		WHERE id = (SELECT id FROM nav_setting ORDER BY id ASC LIMIT 1);
-	`
-	_, err := database.DB.Exec(
+	normAdminPath, err := NormalizeAdminPath(data.AdminPath)
+	if err != nil {
+		return err
+	}
+	data.AdminPath = normAdminPath
+
+	if data.ThemePreset == "" {
+		data.ThemePreset = "studio"
+	}
+	if data.IconMode != "cached" && data.IconMode != "direct" && data.IconMode != "none" {
+		data.IconMode = "cached"
+	}
+	if data.GridColumns < 0 || data.GridColumns > 8 {
+		data.GridColumns = 0
+	}
+	if data.LayoutWidth != "normal" && data.LayoutWidth != "wide" && data.LayoutWidth != "full" {
+		data.LayoutWidth = "normal"
+	}
+
+	var firstId int
+	if err := database.DB.QueryRow("SELECT `id` FROM `nav_setting` ORDER BY `id` ASC LIMIT 1").Scan(&firstId); err != nil {
+		return err
+	}
+
+	query := "UPDATE `nav_setting` SET " +
+		"`favicon` = ?, `title` = ?, `govRecord` = ?, `logo192` = ?, `logo512` = ?, " +
+		"`hideAdmin` = ?, `hideGithub` = ?, `hideToggleJumpTarget` = ?, `jumpTargetBlank` = ?, " +
+		"`hideThemeSwitch` = ?, `disableTimeBasedTheme` = ?, `defaultTheme` = ?, " +
+		"`enableSearchEngine` = ?, `privateMode` = ?, `customCSS` = ?, `customHeader` = ?, `customFooter` = ?, `faviconFallback` = ?, " +
+		"`adminPath` = ?, `themePreset` = ?, `gridColumns` = ?, `iconMode` = ?, `enableShortlink` = ?, `enableIframeEmbed` = ?, " +
+		"`defaultCatelogId` = ?, `layoutWidth` = ? " +
+		"WHERE `id` = ?"
+
+	_, err = database.DB.Exec(
 		query,
 		data.Favicon, data.Title, data.GovRecord, data.Logo192, data.Logo512,
 		data.HideAdmin, data.HideGithub, data.HideToggleJumpTarget, data.JumpTargetBlank,
 		data.HideThemeSwitch, data.DisableTimeBasedTheme, data.DefaultTheme,
 		data.EnableSearchEngine, data.PrivateMode, data.CustomCSS, data.CustomHeader, data.CustomFooter, data.FaviconFallback,
+		data.AdminPath, data.ThemePreset, data.GridColumns, data.IconMode, data.EnableShortlink, data.EnableIframeEmbed,
+		data.DefaultCatelogId, data.LayoutWidth,
+		firstId,
 	)
 	return err
 }

@@ -1,0 +1,33 @@
+{
+  "name": "@van-nav/extension",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "dev:firefox": "wxt -b firefox",
+    "build": "wxt build",
+    "build:firefox": "wxt build -b firefox",
+    "build:safari": "wxt build -b safari",
+    "build:all": "wxt build && wxt build -b firefox && wxt build -b safari",
+    "zip": "wxt zip && wxt zip -b firefox",
+    "typecheck": "wxt prepare && tsc --noEmit"
+  },
+  "dependencies": {
+    "@van-nav/contracts": "workspace:*",
+    "@van-nav/ui": "workspace:*",
+    "lucide-react": "^0.511.0",
+    "pinyin-match": "^1.2.6",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.4",
+    "@wxt-dev/module-react": "^1.1.3",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "wxt": "^0.20.7"
+  }
+}

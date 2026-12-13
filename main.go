@@ -15,6 +15,7 @@ import (
 	"github.com/mereith/nav/logger"
 	"github.com/mereith/nav/mcp"
 	"github.com/mereith/nav/middleware"
+	"github.com/mereith/nav/service"
 
 	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
@@ -68,6 +69,7 @@ func SetupRouter() *gin.Engine {
 		gzip.WithExcludedPaths([]string{"/mcp"}),
 	))
 	router.GET("/manifest.json", handler.ManifastHanlder)
+	router.GET("/s/:slug", handler.ShortlinkRedirectHandler)
 	router.Use(Serve("/", BinaryFileSystem(fs, "public")))
 
 	// Built-in MCP Server (Streamable HTTP, protected by API Token or JWT)
@@ -86,6 +88,7 @@ func SetupRouter() *gin.Engine {
 		api.GET("/logout", handler.LogoutHandler)
 		api.GET("/img", handler.GetLogoImgHandler)
 		api.GET("/searchEngines", handler.GetEnabledSearchEnginesHandler)
+		api.GET("/embed-check", handler.EmbedCheckHandler)
 
 		admin := api.Group("/admin")
 		admin.Use(middleware.JWTMiddleware())
@@ -106,26 +109,55 @@ func SetupRouter() *gin.Engine {
 			admin.DELETE("/catelog/:id", handler.DeleteCatelogHandler)
 			admin.PUT("/catelog/:id", handler.UpdateCatelogHandler)
 			admin.POST("/checkLinks", handler.CheckLinksHandler)
+			admin.POST("/refreshLogos", handler.RefreshLogosHandler)
 			admin.GET("/searchEngine", handler.GetAllSearchEnginesHandler)
 			admin.POST("/searchEngine", handler.AddSearchEngineHandler)
 			admin.PUT("/searchEngine/:id", handler.UpdateSearchEngineHandler)
 			admin.DELETE("/searchEngine/:id", handler.DeleteSearchEngineHandler)
 			admin.PUT("/searchEngines/sort", handler.UpdateSearchEngineSortHandler)
+
+			// v3.0: Bookmark HTML Import/Export (#25)
+			admin.POST("/bookmarks/import-html", handler.ImportBookmarksHTMLHandler)
+			admin.GET("/bookmarks/export-html", handler.ExportBookmarksHTMLHandler)
+
+			// v3.0: Two-Way Incremental Bookmark Sync Protocol
+			admin.GET("/sync/state", handler.GetSyncStateHandler)
+			admin.GET("/sync/pull", handler.PullSyncHandler)
+			admin.POST("/sync/push", handler.PushSyncHandler)
 		}
 	}
 	return router
 }
 
 var (
-	port     = flag.String("port", "6412", "指定监听端口")
-	addr     = flag.String("addr", "0.0.0.0", "指定监听地址")
-	dbPath   = flag.String("db", "./data/nav.db", "指定 SQLite 数据库路径")
-	mcpStdio = flag.Bool("mcp-stdio", false, "以 MCP stdio 模式运行（供本地 AI Agent 直连）")
+	port      = flag.String("port", "6412", "指定监听端口")
+	addr      = flag.String("addr", "0.0.0.0", "指定监听地址")
+	dbPath    = flag.String("db", "./data/nav.db", "指定 SQLite 数据库路径")
+	dbDriver  = flag.String("db-driver", "", "指定数据库驱动: sqlite (默认) 或 mysql/mariadb (也可通过 VAN_NAV_DB_DRIVER 设置)")
+	dbDSN     = flag.String("db-dsn", "", "指定数据库连接串 DSN (mysql 必填，也可通过 VAN_NAV_DB_DSN 设置)")
+	adminPath = flag.String("admin-path", "", "覆盖管理后台路径，例如 /manage-x9k2 (也可通过 VAN_NAV_ADMIN_PATH 设置)")
+	mcpStdio  = flag.Bool("mcp-stdio", false, "以 MCP stdio 模式运行（供本地 AI Agent 直连）")
 )
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
 
 func main() {
 	flag.Parse()
-	if err := database.InitDBWithPath(*dbPath); err != nil {
+
+	driver := firstNonEmpty(*dbDriver, os.Getenv("VAN_NAV_DB_DRIVER"), "sqlite")
+	dsn := firstNonEmpty(*dbDSN, os.Getenv("VAN_NAV_DB_DSN"), *dbPath)
+	if ap := firstNonEmpty(*adminPath, os.Getenv("VAN_NAV_ADMIN_PATH")); ap != "" {
+		service.SetAdminPathOverride(ap)
+	}
+
+	if err := database.InitDBWithConfig(database.Config{Driver: driver, DSN: dsn}); err != nil {
 		logger.LogError("数据库初始化失败: %v", err)
 		os.Exit(1)
 	}
@@ -140,7 +172,7 @@ func main() {
 
 	router := SetupRouter()
 	listen := fmt.Sprintf("%s:%s", *addr, *port)
-	logger.LogInfo("应用启动成功，网址: http://localhost:%s (MCP: http://localhost:%s/mcp)", *port, *port)
+	logger.LogInfo("应用启动成功，网址: http://localhost:%s (Admin: %s | MCP: http://localhost:%s/mcp | DB: %s)", *port, service.EffectiveAdminPath(), *port, database.CurrentDriver())
 	srv := &http.Server{
 		Addr:              listen,
 		Handler:           router,

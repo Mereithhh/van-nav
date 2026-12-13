@@ -399,8 +399,8 @@ func TestLinkCheckerAndMCPServer(t *testing.T) {
 		"method":  "tools/list",
 	})
 	toolsList := listRes["result"].(map[string]any)["tools"].([]any)
-	if len(toolsList) != 8 {
-		t.Fatalf("expected 8 MCP tools, got %d", len(toolsList))
+	if len(toolsList) != 10 {
+		t.Fatalf("expected 10 MCP tools, got %d", len(toolsList))
 	}
 
 	// 4. add_tool (alive + dead) via MCP

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "van-nav-design-system/v1",
+  "id": "terminal",
+  "name": "Mission Terminal",
+  "tagline": "高密度极客 · 荧光翠绿",
+  "description": "面向开发者与自托管控制台的高信息密度主题：锐利几何圆角、等宽字体数字标签、高对比黑曜石底色与翠绿信号色。",
+  "files": {
+    "design": "DESIGN.md",
+    "tokens": "tokens.css"
+  },
+  "preview": {
+    "lightBg": "#f4f6f4",
+    "lightAccent": "#059669",
+    "darkBg": "#070b09",
+    "darkAccent": "#10b981"
+  }
+}

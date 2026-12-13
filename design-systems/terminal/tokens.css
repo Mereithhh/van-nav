@@ -1,0 +1,73 @@
+[data-preset="terminal"] {
+  --vn-bg: #f4f6f4;
+  --vn-bg-subtle: #e9eee9;
+  --vn-surface: #ffffff;
+  --vn-surface-hover: #f2f7f4;
+  --vn-surface-elevated: #ffffff;
+  --vn-border: #d4dfd7;
+  --vn-border-strong: #9fb8a8;
+  --vn-ring: rgba(5, 150, 105, 0.28);
+
+  --vn-fg: #0f1c14;
+  --vn-fg-muted: #3c5446;
+  --vn-fg-subtle: #647d6e;
+  --vn-fg-inverse: #ffffff;
+
+  --vn-accent: #059669;
+  --vn-accent-hover: #047857;
+  --vn-accent-soft: rgba(5, 150, 105, 0.12);
+  --vn-accent-fg: #ffffff;
+
+  --vn-success: #059669;
+  --vn-success-soft: rgba(5, 150, 105, 0.14);
+  --vn-warning: #d97706;
+  --vn-warning-soft: rgba(217, 119, 6, 0.14);
+  --vn-danger: #dc2626;
+  --vn-danger-soft: rgba(220, 38, 38, 0.14);
+
+  --vn-radius-sm: 4px;
+  --vn-radius-md: 6px;
+  --vn-radius-lg: 8px;
+  --vn-radius-pill: 4px;
+
+  --vn-shadow-sm: none;
+  --vn-shadow-md: 0 4px 14px rgba(15, 28, 20, 0.08);
+  --vn-shadow-lg: 0 14px 36px rgba(15, 28, 20, 0.14);
+  --vn-backdrop-blur: 6px;
+
+  --vn-font-sans: "JetBrains Mono", "Inter", ui-monospace, -apple-system, "PingFang SC", monospace;
+  --vn-font-display: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --vn-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+[data-preset="terminal"][data-theme="dark"] {
+  --vn-bg: #070b09;
+  --vn-bg-subtle: #0d1410;
+  --vn-surface: #101914;
+  --vn-surface-hover: #16241c;
+  --vn-surface-elevated: #142019;
+  --vn-border: #1e3126;
+  --vn-border-strong: #2e4d3b;
+  --vn-ring: rgba(16, 185, 129, 0.36);
+
+  --vn-fg: #e6f4ec;
+  --vn-fg-muted: #8fb39d;
+  --vn-fg-subtle: #5d7d6a;
+  --vn-fg-inverse: #070b09;
+
+  --vn-accent: #10b981;
+  --vn-accent-hover: #34d399;
+  --vn-accent-soft: rgba(16, 185, 129, 0.18);
+  --vn-accent-fg: #070b09;
+
+  --vn-success: #34d399;
+  --vn-success-soft: rgba(52, 211, 153, 0.18);
+  --vn-warning: #fbbf24;
+  --vn-warning-soft: rgba(251, 191, 36, 0.18);
+  --vn-danger: #f87171;
+  --vn-danger-soft: rgba(248, 113, 113, 0.18);
+
+  --vn-shadow-sm: none;
+  --vn-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --vn-shadow-lg: 0 20px 52px rgba(0, 0, 0, 0.7);
+}

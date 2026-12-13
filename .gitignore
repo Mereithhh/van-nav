@@ -126,4 +126,10 @@ act.secret
 *.py
 requirements.txt
 
+# Monorepo & E2E artifacts
+node_modules/
+e2e/reports/
+apps/extension/.output/
+apps/extension/.wxt/
+packages/*/dist/
 .DS_Store

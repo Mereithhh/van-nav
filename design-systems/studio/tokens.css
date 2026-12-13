@@ -1,0 +1,75 @@
+:root,
+[data-preset="studio"] {
+  --vn-bg: #f7f8fa;
+  --vn-bg-subtle: #eff1f5;
+  --vn-surface: #ffffff;
+  --vn-surface-hover: #f9fafc;
+  --vn-surface-elevated: #ffffff;
+  --vn-border: #e4e7ee;
+  --vn-border-strong: #cdd3df;
+  --vn-ring: rgba(37, 99, 235, 0.28);
+
+  --vn-fg: #111827;
+  --vn-fg-muted: #525d70;
+  --vn-fg-subtle: #7c879b;
+  --vn-fg-inverse: #ffffff;
+
+  --vn-accent: #2563eb;
+  --vn-accent-hover: #1d4ed8;
+  --vn-accent-soft: rgba(37, 99, 235, 0.1);
+  --vn-accent-fg: #ffffff;
+
+  --vn-success: #16a34a;
+  --vn-success-soft: rgba(22, 163, 74, 0.12);
+  --vn-warning: #d97706;
+  --vn-warning-soft: rgba(217, 119, 6, 0.12);
+  --vn-danger: #dc2626;
+  --vn-danger-soft: rgba(220, 38, 38, 0.12);
+
+  --vn-radius-sm: 8px;
+  --vn-radius-md: 12px;
+  --vn-radius-lg: 16px;
+  --vn-radius-pill: 9999px;
+
+  --vn-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --vn-shadow-md: 0 6px 20px rgba(15, 23, 42, 0.07);
+  --vn-shadow-lg: 0 20px 50px rgba(15, 23, 42, 0.12);
+  --vn-backdrop-blur: 10px;
+
+  --vn-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif;
+  --vn-font-display: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  --vn-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+[data-theme="dark"],
+[data-preset="studio"][data-theme="dark"] {
+  --vn-bg: #0b0d12;
+  --vn-bg-subtle: #11151e;
+  --vn-surface: #141923;
+  --vn-surface-hover: #1b2230;
+  --vn-surface-elevated: #19202d;
+  --vn-border: #232b3b;
+  --vn-border-strong: #344056;
+  --vn-ring: rgba(96, 165, 250, 0.32);
+
+  --vn-fg: #f3f5f9;
+  --vn-fg-muted: #9aa5b8;
+  --vn-fg-subtle: #6e7a90;
+  --vn-fg-inverse: #0b0d12;
+
+  --vn-accent: #60a5fa;
+  --vn-accent-hover: #93c5fd;
+  --vn-accent-soft: rgba(96, 165, 250, 0.16);
+  --vn-accent-fg: #0b0d12;
+
+  --vn-success: #4ade80;
+  --vn-success-soft: rgba(74, 222, 128, 0.16);
+  --vn-warning: #fbbf24;
+  --vn-warning-soft: rgba(251, 191, 36, 0.16);
+  --vn-danger: #f87171;
+  --vn-danger-soft: rgba(248, 113, 113, 0.16);
+
+  --vn-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --vn-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.36);
+  --vn-shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.52);
+}

@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+      - main
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10.22.0"
+
+      - name: Setup Go 1.24
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Install Workspace Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Architecture & Design Token Guard
+        run: pnpm guard
+
+      - name: Workspace Typecheck & Unit Tests
+        run: |
+          pnpm typecheck
+          pnpm test:unit
+
+      - name: Build Web App & Cross-Browser Extensions
+        run: |
+          mkdir -p public
+          find ./public -mindepth 1 ! -name '.gitkeep' -delete
+          pnpm build
+          pnpm build:ext
+
+      - name: Go Backend Tests (with race detector)
+        run: go test -v -race ./...
+
+      - name: Vitest Black-Box E2E (Real Binary)
+        run: pnpm test:e2e
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @van-nav/e2e exec playwright install --with-deps chromium
+
+      - name: Playwright Functional, Visual & Extension E2E
+        run: |
+          pnpm test:e2e:ui
+          pnpm test:e2e:visual
+          pnpm test:e2e:ext

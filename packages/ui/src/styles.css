@@ -1,0 +1,37 @@
+@import "../../../design-systems/index.css";
+
+@layer base {
+  html,
+  body {
+    background-color: var(--vn-bg);
+    color: var(--vn-fg);
+    font-family: var(--vn-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  * {
+    border-color: var(--vn-border);
+  }
+}
+
+.vn-surface {
+  background-color: var(--vn-surface);
+  border: 1px solid var(--vn-border);
+  border-radius: var(--vn-radius-md);
+  box-shadow: var(--vn-shadow-sm);
+  backdrop-filter: blur(var(--vn-backdrop-blur));
+}
+
+.vn-surface-hover:hover {
+  background-color: var(--vn-surface-hover);
+  border-color: var(--vn-border-strong);
+  box-shadow: var(--vn-shadow-md);
+}
+
+.vn-focus-ring:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--vn-ring);
+  border-color: var(--vn-accent);
+}

@@ -1,0 +1,142 @@
+import { useState } from 'react';
+import { Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
+import { Badge, Button, Input } from '@van-nav/ui';
+import { api } from '../../../lib/api.ts';
+import { useToast } from '../../../lib/toast.tsx';
+import { useAdminData } from '../AdminLayout.tsx';
+
+export function TokensMcpTab() {
+  const { data, refresh } = useAdminData();
+  const toast = useToast();
+  const [name, setName] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  const tokens = data?.tokens ?? [];
+  const sampleToken = tokens[0]?.value || '<YOUR_API_TOKEN>';
+  const mcpHttpConfig = JSON.stringify(
+    {
+      mcpServers: {
+        'van-nav': {
+          type: 'http',
+          url: `${window.location.origin}/mcp`,
+          headers: {
+            Authorization: `Bearer ${sampleToken}`,
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    try {
+      setCreating(true);
+      await api.addApiToken(name.trim());
+      setName('');
+      toast.success('已创建 API Token');
+      await refresh();
+    } catch (err) {
+      toast.error((err as Error).message || '创建失败');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const copyText = async (text: string, label: string) => {
+    await navigator.clipboard.writeText(text);
+    toast.success(`已复制${label}`);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="vn-display text-lg font-semibold">API Token 与原生 MCP Server</h2>
+        <p className="text-xs text-[var(--vn-fg-muted)]">
+          API Token 同时用于跨浏览器扩展鉴权、REST API 调用以及 AI Agent（Claude Code / Cursor / Antigravity）直连 MCP Server
+        </p>
+      </div>
+
+      {/* Create token */}
+      <form onSubmit={handleCreate} className="vn-surface p-4 flex flex-wrap items-center gap-2.5">
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="输入 Token 备注名称（如 chrome-ext / claude-mcp）"
+          className="flex-1 min-w-[220px]"
+          required
+        />
+        <Button type="submit" variant="primary" loading={creating} data-testid="create-token-btn">
+          <Plus className="h-4 w-4" />
+          创建 Token
+        </Button>
+      </form>
+
+      {/* Token list */}
+      <div className="vn-surface divide-y divide-[var(--vn-border)]">
+        {tokens.map((tk) => (
+          <div key={tk.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-[var(--vn-accent)]" />
+                <span className="font-medium text-sm">{tk.name}</span>
+                <Badge tone="success">生效中</Badge>
+              </div>
+              <div className="text-xs vn-mono text-[var(--vn-fg-subtle)] truncate max-w-xl">
+                {tk.value}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Button size="sm" variant="outline" onClick={() => copyText(tk.value, 'Token')}>
+                <Copy className="h-3.5 w-3.5" />
+                复制 Token
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={async () => {
+                  if (!window.confirm(`确认吊销 Token「${tk.name}」？`)) return;
+                  await api.deleteApiToken(tk.id);
+                  toast.success('已吊销 Token');
+                  await refresh();
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        ))}
+        {tokens.length === 0 && (
+          <div className="p-8 text-center text-sm text-[var(--vn-fg-muted)]">
+            还没有 API Token，创建一个即可配对浏览器扩展或接入 AI Agent
+          </div>
+        )}
+      </div>
+
+      {/* MCP Configuration Card */}
+      <div className="vn-surface p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold">MCP Streamable HTTP 客户端配置（v3.0 · 10 个内置工具）</h3>
+            <p className="text-xs text-[var(--vn-fg-muted)]">
+              支持 <code className="vn-mono">list_tools</code> / <code className="vn-mono">search_tools</code> /{' '}
+              <code className="vn-mono">add_tool</code> / <code className="vn-mono">update_tool</code> /{' '}
+              <code className="vn-mono">delete_tool</code> / <code className="vn-mono">list_catelogs</code> /{' '}
+              <code className="vn-mono">manage_catelog</code> / <code className="vn-mono">check_dead_links</code> /{' '}
+              <code className="vn-mono">import_bookmarks_html</code> / <code className="vn-mono">get_sync_state</code>
+            </p>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => copyText(mcpHttpConfig, 'MCP 配置')}>
+            <Copy className="h-3.5 w-3.5" />
+            复制配置
+          </Button>
+        </div>
+        <pre className="p-3.5 rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)] text-xs vn-mono overflow-x-auto text-[var(--vn-fg)]">
+          {mcpHttpConfig}
+        </pre>
+      </div>
+    </div>
+  );
+}

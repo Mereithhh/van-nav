@@ -15,7 +15,7 @@ import (
 
 const (
 	ServerName      = "van-nav"
-	ServerVersion   = "2.0.0"
+	ServerVersion   = "3.0.0"
 	ProtocolVersion = "2025-03-26"
 )
 
@@ -68,7 +68,8 @@ func toolDefinitions() []toolDefinition {
 				"type": "object",
 				"properties": map[string]any{
 					"catelog":        map[string]any{"type": "string", "description": "Filter by exact category name"},
-					"query":          map[string]any{"type": "string", "description": "Optional substring search across name, url, internalUrl, desc, catelog"},
+					"tag":            map[string]any{"type": "string", "description": "Filter by tag name"},
+					"query":          map[string]any{"type": "string", "description": "Optional substring search across name, url, internalUrl, desc, catelog, tags, shortCode"},
 					"include_hidden": map[string]any{"type": "boolean", "description": "Include hidden tools and tools in hidden categories (default true)"},
 				},
 			},
@@ -95,9 +96,13 @@ func toolDefinitions() []toolDefinition {
 					"name":         map[string]any{"type": "string", "description": "Display name"},
 					"url":          map[string]any{"type": "string", "description": "Primary URL"},
 					"internal_url": map[string]any{"type": "string", "description": "Optional LAN/internal URL"},
-					"catelog":      map[string]any{"type": "string", "description": "Category name"},
+					"catelog":      map[string]any{"type": "string", "description": "Category name or slash-separated path like Dev/Cloud"},
+					"catelog_id":   map[string]any{"type": "integer", "description": "Optional explicit category ID"},
+					"tags":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional list of tags"},
 					"desc":         map[string]any{"type": "string", "description": "Short description"},
 					"logo":         map[string]any{"type": "string", "description": "Logo URL or data: URI (leave empty to auto-fetch asynchronously)"},
+					"short_code":   map[string]any{"type": "string", "description": "Optional custom shortlink slug (/s/<short_code>)"},
+					"open_mode":    map[string]any{"type": "string", "enum": []string{"default", "blank", "self", "iframe"}, "description": "Link opening behavior"},
 					"sort":         map[string]any{"type": "integer", "description": "Sort priority (smaller appears first, default 0)"},
 					"hide":         map[string]any{"type": "boolean", "description": "Hide from unauthenticated visitors"},
 				},
@@ -115,8 +120,12 @@ func toolDefinitions() []toolDefinition {
 					"url":          map[string]any{"type": "string"},
 					"internal_url": map[string]any{"type": "string"},
 					"catelog":      map[string]any{"type": "string"},
+					"catelog_id":   map[string]any{"type": "integer"},
+					"tags":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"desc":         map[string]any{"type": "string"},
 					"logo":         map[string]any{"type": "string"},
+					"short_code":   map[string]any{"type": "string"},
+					"open_mode":    map[string]any{"type": "string", "enum": []string{"default", "blank", "self", "iframe"}},
 					"sort":         map[string]any{"type": "integer"},
 					"hide":         map[string]any{"type": "boolean"},
 				},
@@ -150,11 +159,12 @@ func toolDefinitions() []toolDefinition {
 				"type":     "object",
 				"required": []string{"action"},
 				"properties": map[string]any{
-					"action": map[string]any{"type": "string", "enum": []string{"create", "update", "delete"}},
-					"id":     map[string]any{"type": "integer", "description": "Category ID (required for update/delete)"},
-					"name":   map[string]any{"type": "string", "description": "Category name (required for create/update)"},
-					"sort":   map[string]any{"type": "integer", "description": "Sort order"},
-					"hide":   map[string]any{"type": "boolean", "description": "Hide category from unauthenticated visitors"},
+					"action":    map[string]any{"type": "string", "enum": []string{"create", "update", "delete"}},
+					"id":        map[string]any{"type": "integer", "description": "Category ID (required for update/delete)"},
+					"name":      map[string]any{"type": "string", "description": "Category name (required for create/update)"},
+					"parent_id": map[string]any{"type": "integer", "description": "Optional parent category ID for nested categories (0 for root)"},
+					"sort":      map[string]any{"type": "integer", "description": "Sort order"},
+					"hide":      map[string]any{"type": "boolean", "description": "Hide category from unauthenticated visitors"},
 				},
 			},
 		},
@@ -169,6 +179,28 @@ func toolDefinitions() []toolDefinition {
 					"timeout_seconds": map[string]any{"type": "integer", "description": "Per-request timeout in seconds (1-30, default 6)"},
 					"only_dead":       map[string]any{"type": "boolean", "description": "Return only dead/broken links in results list (default false)"},
 				},
+			},
+		},
+		{
+			Name:        "import_bookmarks_html",
+			Description: "Import Chrome/Edge/Firefox/Safari Netscape HTML bookmarks into Van Nav, preserving nested folder hierarchy as multi-level categories.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"html"},
+				"properties": map[string]any{
+					"html":          map[string]any{"type": "string", "description": "Raw Netscape Bookmark HTML document"},
+					"root_catelog":  map[string]any{"type": "string", "description": "Optional parent category name to place imported folders under"},
+					"dedupe_by_url": map[string]any{"type": "boolean", "description": "Skip bookmarks whose URL already exists (default true)"},
+					"hide_imported": map[string]any{"type": "boolean", "description": "Hide imported bookmarks and categories (default false)"},
+				},
+			},
+		},
+		{
+			Name:        "get_sync_state",
+			Description: "Return current bookmark sync revision, entity counts, and server timestamp.",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
 			},
 		},
 	}
@@ -227,6 +259,24 @@ func argInt(args map[string]any, key string) (int, bool) {
 	}
 }
 
+func argStringSlice(args map[string]any, key string) ([]string, bool) {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return nil, false
+	}
+	raw, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out, true
+}
+
 func executeTool(name string, args map[string]any) callToolResult {
 	if args == nil {
 		args = map[string]any{}
@@ -234,9 +284,10 @@ func executeTool(name string, args map[string]any) callToolResult {
 	switch name {
 	case "list_tools":
 		cat, _ := argString(args, "catelog")
+		tag, _ := argString(args, "tag")
 		query, _ := argString(args, "query")
 		includeHidden, _ := argBool(args, "include_hidden", true)
-		tools := service.SearchTools(query, cat, includeHidden)
+		tools := service.SearchToolsWithTag(query, cat, tag, includeHidden)
 		return jsonTextResult(map[string]any{"count": len(tools), "tools": tools})
 
 	case "search_tools":
@@ -250,20 +301,31 @@ func executeTool(name string, args map[string]any) callToolResult {
 		u, _ := argString(args, "url")
 		iu, _ := argString(args, "internal_url")
 		cat, _ := argString(args, "catelog")
+		tags, _ := argStringSlice(args, "tags")
 		desc, _ := argString(args, "desc")
 		logo, _ := argString(args, "logo")
+		shortCode, _ := argString(args, "short_code")
+		openMode, _ := argString(args, "open_mode")
 		sortVal, _ := argInt(args, "sort")
 		hideVal, _ := argBool(args, "hide", false)
-		if n == "" || u == "" {
-			return errToolResult("name and url are required")
+		var catIdPtr *int
+		if cid, ok := argInt(args, "catelog_id"); ok && cid > 0 {
+			catIdPtr = &cid
+		}
+		if n == "" || (u == "" && iu == "") {
+			return errToolResult("name and at least one of url or internal_url are required")
 		}
 		dto := types.AddToolDto{
 			Name:        n,
 			Url:         u,
 			InternalUrl: iu,
 			Catelog:     cat,
+			CatelogId:   catIdPtr,
+			Tags:        tags,
 			Desc:        desc,
 			Logo:        logo,
+			ShortCode:   shortCode,
+			OpenMode:    openMode,
 			Sort:        sortVal,
 			Hide:        hideVal,
 		}
@@ -274,7 +336,7 @@ func executeTool(name string, args map[string]any) callToolResult {
 		if logo == "" {
 			go service.LazyFetchLogo(u, id)
 		}
-		return jsonTextResult(map[string]any{"id": id, "name": n, "url": u, "catelog": cat})
+		return jsonTextResult(map[string]any{"id": id, "name": n, "url": u, "catelog": cat, "tags": tags, "shortCode": shortCode})
 
 	case "update_tool":
 		id, ok := argInt(args, "id")
@@ -292,9 +354,13 @@ func executeTool(name string, args map[string]any) callToolResult {
 			InternalUrl: existing.InternalUrl,
 			Logo:        existing.Logo,
 			Catelog:     existing.Catelog,
+			CatelogId:   existing.CatelogId,
+			Tags:        existing.Tags,
 			Desc:        existing.Desc,
 			Sort:        existing.Sort,
 			Hide:        existing.Hide,
+			ShortCode:   existing.ShortCode,
+			OpenMode:    existing.OpenMode,
 		}
 		if v, ok := argString(args, "name"); ok {
 			dto.Name = v
@@ -308,11 +374,28 @@ func executeTool(name string, args map[string]any) callToolResult {
 		if v, ok := argString(args, "catelog"); ok {
 			dto.Catelog = v
 		}
+		if v, ok := argInt(args, "catelog_id"); ok {
+			if v > 0 {
+				cid := v
+				dto.CatelogId = &cid
+			} else {
+				dto.CatelogId = nil
+			}
+		}
+		if v, ok := argStringSlice(args, "tags"); ok {
+			dto.Tags = v
+		}
 		if v, ok := argString(args, "desc"); ok {
 			dto.Desc = v
 		}
 		if v, ok := argString(args, "logo"); ok {
 			dto.Logo = v
+		}
+		if v, ok := argString(args, "short_code"); ok {
+			dto.ShortCode = v
+		}
+		if v, ok := argString(args, "open_mode"); ok {
+			dto.OpenMode = v
 		}
 		if v, ok := argInt(args, "sort"); ok {
 			dto.Sort = v
@@ -351,6 +434,7 @@ func executeTool(name string, args map[string]any) callToolResult {
 			out = append(out, map[string]any{
 				"id":        c.Id,
 				"name":      c.Name,
+				"parentId":  c.ParentId,
 				"sort":      c.Sort,
 				"hide":      c.Hide,
 				"toolCount": counts[c.Name],
@@ -365,11 +449,15 @@ func executeTool(name string, args map[string]any) callToolResult {
 			n, _ := argString(args, "name")
 			sortVal, _ := argInt(args, "sort")
 			hideVal, _ := argBool(args, "hide", false)
-			id, err := service.AddCatelog(types.AddCatelogDto{Name: n, Sort: sortVal, Hide: hideVal})
+			var parentPtr *int
+			if pid, ok := argInt(args, "parent_id"); ok && pid > 0 {
+				parentPtr = &pid
+			}
+			id, err := service.AddCatelog(types.AddCatelogDto{Name: n, ParentId: parentPtr, Sort: sortVal, Hide: hideVal})
 			if err != nil {
 				return errToolResult(err.Error())
 			}
-			return jsonTextResult(map[string]any{"action": "create", "id": id, "name": n})
+			return jsonTextResult(map[string]any{"action": "create", "id": id, "name": n, "parentId": parentPtr})
 		case "update":
 			id, ok := argInt(args, "id")
 			n, _ := argString(args, "name")
@@ -378,10 +466,14 @@ func executeTool(name string, args map[string]any) callToolResult {
 			}
 			sortVal, _ := argInt(args, "sort")
 			hideVal, _ := argBool(args, "hide", false)
-			if err := service.UpdateCatelog(types.UpdateCatelogDto{Id: id, Name: n, Sort: sortVal, Hide: hideVal}); err != nil {
+			var parentPtr *int
+			if pid, ok := argInt(args, "parent_id"); ok && pid > 0 {
+				parentPtr = &pid
+			}
+			if err := service.UpdateCatelog(types.UpdateCatelogDto{Id: id, Name: n, ParentId: parentPtr, Sort: sortVal, Hide: hideVal}); err != nil {
 				return errToolResult(err.Error())
 			}
-			return jsonTextResult(map[string]any{"action": "update", "id": id, "name": n})
+			return jsonTextResult(map[string]any{"action": "update", "id": id, "name": n, "parentId": parentPtr})
 		case "delete":
 			id, ok := argInt(args, "id")
 			if !ok || id <= 0 {
@@ -427,6 +519,25 @@ func executeTool(name string, args map[string]any) callToolResult {
 			"dead":    dead,
 			"results": filtered,
 		})
+
+	case "import_bookmarks_html":
+		rawHTML, _ := argString(args, "html")
+		rootCat, _ := argString(args, "root_catelog")
+		dedupe, _ := argBool(args, "dedupe_by_url", true)
+		hideImported, _ := argBool(args, "hide_imported", false)
+		res, err := service.ImportBookmarksHTML(types.BookmarkImportRequestDto{
+			Html:         rawHTML,
+			RootCatelog:  rootCat,
+			DedupeByUrl:  dedupe,
+			HideImported: hideImported,
+		})
+		if err != nil {
+			return errToolResult(err.Error())
+		}
+		return jsonTextResult(res)
+
+	case "get_sync_state":
+		return jsonTextResult(service.GetSyncState())
 
 	default:
 		return errToolResult(fmt.Sprintf("unknown tool: %s", name))
