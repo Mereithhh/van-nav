@@ -334,7 +334,11 @@ func executeTool(name string, args map[string]any) callToolResult {
 			return errToolResult(err.Error())
 		}
 		if logo == "" {
-			go service.LazyFetchLogo(u, id)
+			target := u
+			if target == "" {
+				target = iu
+			}
+			service.LazyFetchLogoAsync(target, id)
 		}
 		return jsonTextResult(map[string]any{"id": id, "name": n, "url": u, "catelog": cat, "tags": tags, "shortCode": shortCode})
 

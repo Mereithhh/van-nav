@@ -21,7 +21,15 @@ import (
 )
 
 // Limit concurrent outbound icon fetches so bulk imports never exhaust sockets
-var iconFetchSem = make(chan struct{}, 6)
+var (
+	iconFetchSem = make(chan struct{}, 6)
+	iconTasksWG  sync.WaitGroup
+)
+
+// WaitPendingIconTasks waits for in-flight background icon fetch goroutines to complete (used in tests/shutdown).
+func WaitPendingIconTasks() {
+	iconTasksWG.Wait()
+}
 
 var htmlIconClient = &http.Client{
 	Timeout: 8 * time.Second,
@@ -199,6 +207,17 @@ func getIcon(targetURL string) string {
 	return hostFavicon
 }
 
+func LazyFetchLogoAsync(targetURL string, id int64) {
+	if strings.TrimSpace(targetURL) == "" {
+		return
+	}
+	iconTasksWG.Add(1)
+	go func() {
+		defer iconTasksWG.Done()
+		LazyFetchLogo(targetURL, id)
+	}()
+}
+
 func LazyFetchLogo(targetURL string, id int64) {
 	if strings.TrimSpace(targetURL) == "" {
 		return
@@ -216,7 +235,9 @@ func UpdateImgAsync(rawURL string) {
 	if rawURL == "" || (!strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://")) {
 		return
 	}
+	iconTasksWG.Add(1)
 	go func() {
+		defer iconTasksWG.Done()
 		iconFetchSem <- struct{}{}
 		defer func() { <-iconFetchSem }()
 		UpdateImg(rawURL)

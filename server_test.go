@@ -26,6 +26,7 @@ func setupTestServer(t *testing.T) (*httptest.Server, string) {
 		t.Fatalf("InitDBWithPath failed: %v", err)
 	}
 	t.Cleanup(func() {
+		service.WaitPendingIconTasks()
 		if database.DB != nil {
 			_ = database.DB.Close()
 		}
@@ -116,6 +117,7 @@ func TestDatabaseIdempotentInitAndLegacyMigration(t *testing.T) {
 		t.Fatalf("second idempotent init failed: %v", err)
 	}
 	t.Cleanup(func() {
+		service.WaitPendingIconTasks()
 		if database.DB != nil {
 			_ = database.DB.Close()
 		}

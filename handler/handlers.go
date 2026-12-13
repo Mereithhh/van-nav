@@ -346,7 +346,7 @@ func AddToolHandler(c *gin.Context) {
 			target = tool.InternalUrl
 		}
 		if target != "" {
-			go service.LazyFetchLogo(target, id)
+			service.LazyFetchLogoAsync(target, id)
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{
@@ -413,7 +413,7 @@ func UpdateToolHandler(c *gin.Context) {
 			target = tool.InternalUrl
 		}
 		if target != "" {
-			go service.LazyFetchLogo(target, int64(tool.Id))
+			service.LazyFetchLogoAsync(target, int64(tool.Id))
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{
