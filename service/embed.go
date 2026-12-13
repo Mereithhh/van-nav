@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mereith/nav/types"
+	"github.com/mereith/nav/utils"
 )
 
 var embedProbeClient = &http.Client{
@@ -28,6 +29,11 @@ func CheckEmbeddable(rawURL string) types.EmbedCheckResult {
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		res.Embeddable = false
 		res.Reason = "仅支持 HTTP/HTTPS 链接内嵌预览"
+		return res
+	}
+	if utils.IsBlockedSSRFTarget(parsed.String()) {
+		res.Embeddable = false
+		res.Reason = "禁止探测受保护地址"
 		return res
 	}
 

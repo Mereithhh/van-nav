@@ -17,10 +17,12 @@ import (
 	"github.com/mereith/nav/mcp"
 	"github.com/mereith/nav/service"
 	"github.com/mereith/nav/types"
+	"github.com/mereith/nav/utils"
 )
 
 func setupTestServer(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
+	utils.DefaultLoginLimiter.Reset()
 	dbPath := filepath.Join(t.TempDir(), "test.db")
 	if err := database.InitDBWithPath(dbPath); err != nil {
 		t.Fatalf("InitDBWithPath failed: %v", err)

@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Save, ShieldAlert } from 'lucide-react';
+import { Check, Download, Save, ShieldAlert, Upload } from 'lucide-react';
 import {
   buildCatelogTree,
   flattenCatelogTree,
   type IconMode,
   type Setting,
+  type SiteBackup,
   type SiteConfig,
   type ThemeMode,
 } from '@van-nav/contracts';
@@ -26,6 +27,9 @@ export function SettingsTab() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const restoreInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (data?.setting) setSetting(data.setting);
@@ -71,6 +75,60 @@ export function SettingsTab() {
       toast.error((err as Error).message || '保存设置失败');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    try {
+      setBackingUp(true);
+      const snapshot = await api.exportBackup(true);
+      const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `van-nav-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success(
+        `整站备份已下载（${snapshot.catelogs.length} 分类 · ${snapshot.tools.length} 书签 · ${snapshot.imgs.length} 缓存图标）`,
+      );
+    } catch (err) {
+      toast.error((err as Error).message || '导出整站备份失败');
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
+  const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const raw = JSON.parse(text) as SiteBackup | { data?: SiteBackup };
+      const snapshot: SiteBackup =
+        raw && typeof raw === 'object' && 'data' in raw && raw.data ? raw.data : (raw as SiteBackup);
+      if (!snapshot || !snapshot.version) {
+        toast.error('备份文件格式不正确（缺少 version 字段）');
+        return;
+      }
+      if (
+        !window.confirm(
+          `确认从备份还原？将覆盖当前分类（${snapshot.catelogs?.length ?? 0}）、书签（${snapshot.tools?.length ?? 0}）、搜索引擎与站点设置（管理员账号与 API Token 会保留）。`,
+        )
+      ) {
+        return;
+      }
+      setRestoring(true);
+      const res = await api.restoreBackup(snapshot);
+      toast.success(
+        `整站还原完成：${res.catelogs} 分类 · ${res.tools} 书签 · ${res.searchEngines} 搜索引擎 · ${res.imgs} 图标`,
+      );
+      await refresh();
+    } catch (err) {
+      toast.error((err as Error).message || '还原备份失败');
+    } finally {
+      setRestoring(false);
     }
   };
 
@@ -372,8 +430,51 @@ export function SettingsTab() {
         </section>
       </form>
 
-      {/* 5. Account password update */}
-      <form onSubmit={handleUpdateAccount} className="vn-surface p-5 space-y-4">
+      {/* 5. Full Site Backup & Restore */}
+      <section className="vn-surface p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold">整站数据备份与还原</h3>
+            <p className="text-xs text-[var(--vn-fg-muted)] mt-0.5">
+              一键导出包含站点设置、多级分类、全部书签、搜索引擎及本地图标缓存的完整 JSON 快照；还原时保留当前管理员账号与 API Token。
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={backingUp}
+              onClick={handleExportBackup}
+              data-testid="export-backup-btn"
+            >
+              <Download className="h-3.5 w-3.5" />
+              导出整站备份
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={restoring}
+              onClick={() => restoreInputRef.current?.click()}
+              data-testid="restore-backup-btn"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              从备份还原
+            </Button>
+            <input
+              ref={restoreInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={handleRestoreFile}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* 6. Account password update */}
+      <form id="account-security" onSubmit={handleUpdateAccount} className="vn-surface p-5 space-y-4">
         <h3 className="text-sm font-semibold">管理员账号与密码</h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
           <Field label="管理员用户名">

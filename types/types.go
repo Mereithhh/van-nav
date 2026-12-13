@@ -169,3 +169,21 @@ type RefreshLogosResult struct {
 	Skipped int `json:"skipped"`
 	Failed  int `json:"failed"`
 }
+
+type SiteBackup struct {
+	Version       int            `json:"version"`
+	ExportedAt    string         `json:"exportedAt"`
+	Setting       Setting        `json:"setting"`
+	SiteConfig    SiteConfig     `json:"siteConfig"`
+	Catelogs      []Catelog      `json:"catelogs"`
+	Tools         []Tool         `json:"tools"`
+	SearchEngines []SearchEngine `json:"searchEngines"`
+	Imgs          []Img          `json:"imgs"`
+}
+
+type SiteRestoreResult struct {
+	Catelogs      int `json:"catelogs"`
+	Tools         int `json:"tools"`
+	SearchEngines int `json:"searchEngines"`
+	Imgs          int `json:"imgs"`
+}

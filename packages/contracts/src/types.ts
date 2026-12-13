@@ -147,6 +147,31 @@ export interface AdminAllPayload {
   user: UserInfo;
   tokens: ApiToken[];
   syncState?: SyncState;
+  isDefaultPassword?: boolean;
+}
+
+export interface SiteBackupImg {
+  id: number;
+  url: string;
+  value: string;
+}
+
+export interface SiteBackup {
+  version: number;
+  exportedAt: string;
+  setting: Setting;
+  siteConfig: SiteConfig;
+  catelogs: Catelog[];
+  tools: Tool[];
+  searchEngines: SearchEngine[];
+  imgs: SiteBackupImg[];
+}
+
+export interface SiteRestoreResult {
+  catelogs: number;
+  tools: number;
+  searchEngines: number;
+  imgs: number;
 }
 
 export interface ApiEnvelope<T = unknown> {

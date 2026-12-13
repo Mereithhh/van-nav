@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ChevronRight,
   Compass,
   ExternalLink,
+  Flame,
   FolderTree,
   Globe,
   Hash,
@@ -41,9 +42,23 @@ import {
   saveThemeMode,
 } from '../lib/theme.ts';
 import { useToast } from '../lib/toast.tsx';
-import { EmbedViewerModal } from '../components/EmbedViewerModal.tsx';
+import {
+  clearToolUsage,
+  getFrequentTools,
+  loadToolUsage,
+  recordToolUsage,
+  type ToolUsageMap,
+} from '../lib/usage.ts';
 import { ToolCard } from '../components/ToolCard.tsx';
-import { ToolFormModal } from '../components/ToolFormModal.tsx';
+import { ToolIcon } from '../components/ToolIcon.tsx';
+
+const EmbedViewerModal = lazy(() =>
+  import('../components/EmbedViewerModal.tsx').then((m) => ({ default: m.EmbedViewerModal })),
+);
+const ToolFormModal = lazy(() =>
+  import('../components/ToolFormModal.tsx').then((m) => ({ default: m.ToolFormModal })),
+);
+const CommandPalette = lazy(() => import('../components/CommandPalette.tsx'));
 
 function getGridClass(columns: number, compact: boolean, isTopNav: boolean): string {
   switch (columns) {
@@ -109,6 +124,8 @@ export function HomePage() {
   const [embedTarget, setEmbedTarget] = useState<{ tool: Tool; url: string } | null>(null);
   const [editingTool, setEditingTool] = useState<Tool | null>(null);
   const [presetPopoverOpen, setPresetPopoverOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [usageMap, setUsageMap] = useState<ToolUsageMap>(() => loadToolUsage());
 
   const loadAll = useCallback(async () => {
     try {
@@ -213,6 +230,20 @@ export function HomePage() {
     [payload?.tools],
   );
 
+  const frequentTools = useMemo(
+    () => getFrequentTools(payload?.tools ?? [], usageMap, 6),
+    [payload?.tools, usageMap],
+  );
+
+  const handleRecordUse = useCallback((tool: Tool) => {
+    setUsageMap(recordToolUsage(tool.id));
+  }, []);
+
+  const handleClearFrequent = useCallback(() => {
+    setUsageMap(clearToolUsage());
+    toast.info('已清空「最近常用」记录');
+  }, [toast]);
+
   const setting = payload?.setting;
   const siteConfig = payload?.siteConfig;
   const activeManifest = getPresetManifest(preset);
@@ -231,10 +262,17 @@ export function HomePage() {
           ? 'max-w-[1200px]'
           : 'max-w-[1440px]';
 
-  // Keyboard shortcuts: instant type-to-search, Cmd/Ctrl+K, Cmd/Ctrl+1..9
+  // Keyboard shortcuts: instant type-to-search, Cmd/Ctrl+K command palette, Cmd/Ctrl+1..9
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (editingTool || embedTarget) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
+      if (paletteOpen) return;
+
       const target = e.target as HTMLElement | null;
       const inInput =
         target &&
@@ -243,18 +281,12 @@ export function HomePage() {
           target.tagName === 'SELECT' ||
           target.isContentEditable);
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
-        return;
-      }
-
       if ((e.metaKey || e.ctrlKey) && /^[1-9]$/.test(e.key)) {
         const idx = Number(e.key) - 1;
         const item = filteredTools[idx];
         if (item) {
           e.preventDefault();
+          handleRecordUse(item);
           const url =
             !item.url || (networkMode === 'internal' && item.internalUrl)
               ? item.internalUrl
@@ -275,7 +307,7 @@ export function HomePage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editingTool, embedTarget, filteredTools, networkMode, query]);
+  }, [editingTool, embedTarget, paletteOpen, filteredTools, networkMode, query, handleRecordUse]);
 
   const toggleDark = () => {
     const next: ThemeMode = resolvedDark ? 'light' : 'dark';
@@ -324,15 +356,34 @@ export function HomePage() {
     }
   };
 
+  const openToolDirectly = useCallback(
+    (tool: Tool) => {
+      handleRecordUse(tool);
+      const resolvedUrl =
+        !tool.url || (networkMode === 'internal' && tool.internalUrl)
+          ? tool.internalUrl
+          : tool.url;
+      if (setting?.enableIframeEmbed !== false && tool.openMode === 'iframe') {
+        setEmbedTarget({ tool, url: resolvedUrl });
+        return;
+      }
+      const target =
+        tool.openMode === 'self'
+          ? '_self'
+          : tool.openMode === 'blank'
+            ? '_blank'
+            : effectiveJumpBlank
+              ? '_blank'
+              : '_self';
+      window.open(resolvedUrl, target, target === '_blank' ? 'noopener,noreferrer' : undefined);
+    },
+    [effectiveJumpBlank, handleRecordUse, networkMode, setting?.enableIframeEmbed],
+  );
+
   const handleSearchEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
     if (filteredTools.length > 0) {
-      const first = filteredTools[0];
-      const url =
-        !first.url || (networkMode === 'internal' && first.internalUrl)
-          ? first.internalUrl
-          : first.url;
-      window.open(url, effectiveJumpBlank ? '_blank' : '_self', 'noopener,noreferrer');
+      openToolDirectly(filteredTools[0]);
     } else if (query.trim() && engines.length > 0 && payload?.setting?.enableSearchEngine !== false) {
       const primary = engines[0];
       const url = `${primary.baseUrl}?${encodeURIComponent(primary.queryParam)}=${encodeURIComponent(query.trim())}`;
@@ -515,9 +566,15 @@ export function HomePage() {
           <X className="h-3.5 w-3.5" />
         </button>
       ) : (
-        <kbd className="vn-mono hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] rounded border border-[var(--vn-border)] bg-[var(--vn-surface)] text-[var(--vn-fg-subtle)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
+        <button
+          type="button"
+          data-testid="open-command-palette-btn"
+          onClick={() => setPaletteOpen(true)}
+          title="打开 ⌘K 命令面板"
+          className="vn-mono hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] rounded border border-[var(--vn-border)] bg-[var(--vn-surface)] text-[var(--vn-fg-subtle)] hover:text-[var(--vn-accent)] hover:border-[var(--vn-accent)]/50 absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer transition-colors"
+        >
           ⌘K
-        </kbd>
+        </button>
       )}
     </div>
   );
@@ -661,6 +718,54 @@ export function HomePage() {
         </div>
       )}
 
+      {/* Frequently used strip (visible on unfiltered homepage once user has click history) */}
+      {!loading && frequentTools.length > 0 && !query.trim() && selectedCatId === null && !selectedTag && (
+        <section
+          data-testid="frequent-tools-strip"
+          className="vn-surface p-3 flex flex-col gap-2"
+        >
+          <div className="flex items-center justify-between text-xs text-[var(--vn-fg-subtle)]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-[var(--vn-fg-muted)]">
+              <Flame className="h-3.5 w-3.5 text-[var(--vn-accent)]" />
+              最近常用
+            </span>
+            <button
+              type="button"
+              onClick={handleClearFrequent}
+              className="hover:text-[var(--vn-fg)] cursor-pointer transition-colors"
+            >
+              清空
+            </button>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {frequentTools.map((tool) => {
+              const resolvedUrl =
+                !tool.url || (networkMode === 'internal' && tool.internalUrl)
+                  ? tool.internalUrl
+                  : tool.url;
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  onClick={() => openToolDirectly(tool)}
+                  className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-[var(--vn-radius-sm)] border border-[var(--vn-border)] bg-[var(--vn-bg-subtle)] hover:border-[var(--vn-accent)]/50 hover:text-[var(--vn-accent)] text-xs font-medium text-[var(--vn-fg)] transition-colors cursor-pointer"
+                >
+                  <ToolIcon
+                    name={tool.name}
+                    logo={tool.logo}
+                    url={resolvedUrl}
+                    iconMode={effectiveIconMode}
+                    faviconFallback={setting?.faviconFallback || 'letter'}
+                    compact
+                  />
+                  <span className="truncate max-w-[140px]">{tool.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Tool cards grid */}
       {loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -710,6 +815,7 @@ export function HomePage() {
               onCopyUrl={handleCopy}
               onOpenIframe={(t, resolvedUrl) => setEmbedTarget({ tool: t, url: resolvedUrl })}
               onQuickEdit={(t) => setEditingTool(t)}
+              onRecordUse={handleRecordUse}
             />
           ))}
         </div>
@@ -830,30 +936,59 @@ export function HomePage() {
                 GitHub
               </a>
             )}
-            <Badge tone="neutral">v3.2</Badge>
+            <Badge tone="neutral">v3.3</Badge>
           </div>
         </div>
       </footer>
 
-      {/* In-page iframe embed viewer */}
-      <EmbedViewerModal target={embedTarget} onClose={() => setEmbedTarget(null)} />
+      {/* Lazy-loaded modals & ⌘K Command Palette */}
+      <Suspense fallback={null}>
+        {paletteOpen && (
+          <CommandPalette
+            open={paletteOpen}
+            onOpenChange={setPaletteOpen}
+            tools={payload?.tools ?? []}
+            networkMode={networkMode}
+            hasInternalUrls={hasInternalUrls}
+            resolvedDark={resolvedDark}
+            effectiveJumpBlank={effectiveJumpBlank}
+            activePreset={preset}
+            iconMode={effectiveIconMode}
+            faviconFallback={setting?.faviconFallback || 'letter'}
+            loggedIn={loggedIn}
+            hasFrequentUsage={frequentTools.length > 0}
+            onOpenTool={openToolDirectly}
+            onSelectPreset={selectPreset}
+            onToggleDark={toggleDark}
+            onToggleNetwork={toggleNetworkMode}
+            onToggleJumpBlank={toggleJumpBlank}
+            onGoAdmin={() => navigate(loggedIn ? `${adminHref}/tools` : '/login')}
+            onClearFrequent={handleClearFrequent}
+          />
+        )}
 
-      {/* Homepage Quick Edit Modal */}
-      <ToolFormModal
-        open={Boolean(editingTool)}
-        onOpenChange={(open) => {
-          if (!open) setEditingTool(null);
-        }}
-        editingTool={editingTool}
-        catelogs={payload?.catelogs ?? []}
-        onCatelogCreated={loadAll}
-        onSubmit={async (formData) => {
-          if (!editingTool) return;
-          await api.updateTool({ ...formData, id: editingTool.id });
-          toast.success('已更新工具');
-          await loadAll();
-        }}
-      />
+        {embedTarget && (
+          <EmbedViewerModal target={embedTarget} onClose={() => setEmbedTarget(null)} />
+        )}
+
+        {editingTool && (
+          <ToolFormModal
+            open={Boolean(editingTool)}
+            onOpenChange={(open) => {
+              if (!open) setEditingTool(null);
+            }}
+            editingTool={editingTool}
+            catelogs={payload?.catelogs ?? []}
+            onCatelogCreated={loadAll}
+            onSubmit={async (formData) => {
+              if (!editingTool) return;
+              await api.updateTool({ ...formData, id: editingTool.id });
+              toast.success('已更新工具');
+              await loadAll();
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

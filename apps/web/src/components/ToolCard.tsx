@@ -18,6 +18,7 @@ export interface ToolCardProps {
   onCopyUrl: (url: string, label: string) => void;
   onOpenIframe: (tool: Tool, resolvedUrl: string) => void;
   onQuickEdit: (tool: Tool) => void;
+  onRecordUse?: (tool: Tool) => void;
 }
 
 export function ToolCard({
@@ -35,6 +36,7 @@ export function ToolCard({
   onCopyUrl,
   onOpenIframe,
   onQuickEdit,
+  onRecordUse,
 }: ToolCardProps) {
   const pureInternal = !tool.url && Boolean(tool.internalUrl);
   const resolvedUrl =
@@ -54,6 +56,7 @@ export function ToolCard({
           : '_self';
 
   const handlePrimaryClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    onRecordUse?.(tool);
     if (shouldOpenIframe && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
       e.preventDefault();
       onOpenIframe(tool, resolvedUrl);
@@ -189,6 +192,7 @@ export function ToolCard({
           rel="noopener noreferrer"
           title="新标签打开"
           aria-label={`新标签打开 ${tool.name}`}
+          onClick={() => onRecordUse?.(tool)}
           className="p-1.5 rounded text-[var(--vn-fg-muted)] hover:text-[var(--vn-fg)] hover:bg-[var(--vn-bg-subtle)]"
         >
           <ExternalLink className="h-3.5 w-3.5" />

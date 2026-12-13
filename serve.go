@@ -29,8 +29,9 @@ func Serve(urlPrefix string, fs ServeFileSystem) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		reqPath := c.Request.URL.Path
 
-		// Never shadow backend API, MCP, or shortlink routes
-		isBackendRoute := reqPath == "/api" || strings.HasPrefix(reqPath, "/api/") ||
+		// Never shadow backend API, MCP, shortlink, or healthcheck routes
+		isBackendRoute := reqPath == "/healthz" ||
+			reqPath == "/api" || strings.HasPrefix(reqPath, "/api/") ||
 			reqPath == "/mcp" || strings.HasPrefix(reqPath, "/mcp/") ||
 			reqPath == "/s" || strings.HasPrefix(reqPath, "/s/")
 		if isBackendRoute {

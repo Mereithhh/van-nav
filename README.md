@@ -9,7 +9,7 @@
 - **跨浏览器扩展 & 双向增量书签同步**：内置 WXT 扩展（一键构建 Chrome / Edge / Brave / Arc / Firefox / Safari），支持三方合并双向同步、冲突策略选择、一键 JSON 配对、地址栏 Omnibox (`vn 关键词`) 与 `Alt+Shift+V` 快捷收藏。
 - **Netscape HTML 书签导入 / 导出**：直接拖拽导入 Chrome / Edge / Firefox / Safari 导出的 `.html` 书签并预览层级结构。
 - **主题系统（默认经典主题，5 套可切换）**：彻底去除 Ant Design，基于 Tailwind v4 + Radix UI + `--vn-*` 语义 Token 重写前后台；默认提供 **经典主题 (`classic`)**（居中搜索框 + 顶部横向分类栏），可在后台或首页自由切换至 `Studio 工作台`、`Warm Editorial 暖纸刊物`、`Spatial Glass 空间磨砂`、`Mission Terminal 极客终端`，且前后台完整支持明暗切换。
-- **安全与高级能力**：自定义管理后台路径（旧 `/admin` 自动 404）、自定义短链 `/s/:slug`（支持 `?mode=internal`）、页内 iframe 嵌入（自动探测 `X-Frame-Options` / CSP 并提供降级打开）、外网/内网双地址切换（含纯内网工具）、PC 列数与图标加载模式（缓存 / 直链 / 无图）、死链巡检、隐私模式。
+- **安全、运维与高级能力**：`bcrypt` 密码哈希 + 防爆破登录限流 + SSRF 防护、自定义管理后台路径（旧 `/admin` 自动 404）、`/healthz` 健康检查与优雅停机、整站一键备份与还原、自定义短链 `/s/:slug`（支持 `?mode=internal`）、页内 iframe 嵌入（自动探测 `X-Frame-Options` / CSP 并提供降级打开）、外网/内网双地址切换（含纯内网工具）、Spotlight 命令面板（`⌘K`）与「最近常用」置顶、PC 列数与图标加载模式（缓存 / 直链 / 无图）、死链巡检、隐私模式。
 - **全架构单二进制 + 多数据库驱动**：零配置纯 Go（`CGO_ENABLED=0`）单文件分发，全面支持 `amd64` / `arm64` / `arm` / `386` 以及 **`mips` / `mipsle` / `mips64` / `mips64le`（OpenWrt 等路由器设备）**；默认内置纯 Go SQLite，也支持 `--db-driver mysql --db-dsn ...` 接入 MySQL / MariaDB。
 - **原生 MCP Server（10 个工具）**：支持 Streamable HTTP (`/mcp`) 与 `--mcp-stdio`，供 Claude Code / Cursor / Antigravity 直接管理书签、导入 HTML 与查看同步状态。
 

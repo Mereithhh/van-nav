@@ -11,6 +11,7 @@ test.describe('Van Nav v3 UI E2E', () => {
     await page.getByTestId('login-submit').click();
 
     await expect(page).toHaveURL(/\/admin\/tools/);
+    await expect(page.getByTestId('default-password-banner')).toBeVisible();
 
     // 2. Create parent + child category (#78)
     await page.getByTestId('admin-nav-categories').click();
@@ -75,6 +76,22 @@ test.describe('Van Nav v3 UI E2E', () => {
     // Filter by tag pill
     await page.getByRole('button', { name: '#云原生' }).click();
     await expect(page.getByTestId('tool-card')).toHaveCount(1);
+    await page.getByRole('button', { name: '清除筛选' }).click();
+
+    // 6. Test ⌘K Command Palette & frequent-tools tracking
+    await page.getByTestId('open-command-palette-btn').click();
+    await expect(page.getByTestId('command-palette')).toBeVisible();
+    await page.getByTestId('command-palette-input').fill('暗色');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+    // Clicking a tool records local frequency and displays "最近常用" strip
+    await page.evaluate(() => {
+      window.open = () => null;
+    });
+    await page.getByTestId('tool-card').first().locator('a').first().click({ modifiers: ['Meta'] }).catch(() => {});
+    await page.getByTestId('tool-card').first().locator('a').first().dispatchEvent('click');
+    await expect(page.getByTestId('frequent-tools-strip')).toBeVisible();
   });
 
   test('[P1] defaults to Classic topnav theme, switches themes cleanly, and persists PC grid columns setting', async ({

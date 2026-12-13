@@ -10,6 +10,7 @@ import {
   Moon,
   Search,
   Settings,
+  ShieldAlert,
   Sun,
   Wrench,
 } from 'lucide-react';
@@ -152,7 +153,24 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
             </div>
           </nav>
 
-          <main className="flex-1 min-w-0">
+          <main className="flex-1 min-w-0 space-y-4">
+            {data?.isDefaultPassword && (
+              <div
+                data-testid="default-password-banner"
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-[var(--vn-radius-md)] border border-[var(--vn-warning)]/40 bg-[var(--vn-warning)]/10 text-xs text-[var(--vn-fg)]"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <ShieldAlert className="h-4 w-4 text-[var(--vn-warning)] shrink-0" />
+                  当前仍在使用默认管理员口令 <code className="vn-mono font-semibold">admin / admin</code>，公网部署请尽快修改密码。
+                </span>
+                <Link
+                  to={`${adminBasePath}/settings#account-security`}
+                  className="font-medium text-[var(--vn-accent)] hover:underline shrink-0"
+                >
+                  立即修改 →
+                </Link>
+              </div>
+            )}
             <Outlet />
           </main>
         </div>

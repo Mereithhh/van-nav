@@ -7,6 +7,7 @@ import (
 	"github.com/mereith/nav/database"
 	"github.com/mereith/nav/logger"
 	"github.com/mereith/nav/types"
+	"github.com/mereith/nav/utils"
 )
 
 func GetApiTokens() []types.Token {
@@ -66,8 +67,16 @@ func UpdateUser(data types.UpdateUserDto) error {
 	if data.Name == "" || data.Password == "" {
 		return fmt.Errorf("用户名和密码不能为空")
 	}
+	storedPwd := data.Password
+	if !utils.IsBcryptHash(storedPwd) {
+		hashed, err := utils.HashPassword(storedPwd)
+		if err != nil {
+			return fmt.Errorf("密码加密失败: %w", err)
+		}
+		storedPwd = hashed
+	}
 	if data.Id > 0 {
-		res, err := database.DB.Exec("UPDATE `nav_user` SET `name` = ?, `password` = ? WHERE `id` = ?", data.Name, data.Password, data.Id)
+		res, err := database.DB.Exec("UPDATE `nav_user` SET `name` = ?, `password` = ? WHERE `id` = ?", data.Name, storedPwd, data.Id)
 		if err != nil {
 			return err
 		}
@@ -79,6 +88,27 @@ func UpdateUser(data types.UpdateUserDto) error {
 	if err := database.DB.QueryRow("SELECT `id` FROM `nav_user` ORDER BY `id` ASC LIMIT 1").Scan(&firstId); err != nil {
 		return err
 	}
-	_, err := database.DB.Exec("UPDATE `nav_user` SET `name` = ?, `password` = ? WHERE `id` = ?", data.Name, data.Password, firstId)
+	_, err := database.DB.Exec("UPDATE `nav_user` SET `name` = ?, `password` = ? WHERE `id` = ?", data.Name, storedPwd, firstId)
 	return err
+}
+
+// UpgradeUserPasswordHash transparently migrates a legacy plaintext password to bcrypt upon successful login.
+func UpgradeUserPasswordHash(userId int, plain string) {
+	hashed, err := utils.HashPassword(plain)
+	if err != nil {
+		logger.LogError("迁移密码哈希失败: %v", err)
+		return
+	}
+	if _, err := database.DB.Exec("UPDATE `nav_user` SET `password` = ? WHERE `id` = ?", hashed, userId); err != nil {
+		logger.LogError("更新用户密码哈希失败: %v", err)
+	}
+}
+
+// IsUsingDefaultAdminPassword reports whether the primary account still uses default admin/admin credentials.
+func IsUsingDefaultAdminPassword(user types.User) bool {
+	if user.Name != "admin" {
+		return false
+	}
+	ok, _ := utils.VerifyPassword(user.Password, "admin")
+	return ok
 }

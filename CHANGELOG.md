@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.3.0] - 2026-12-14
+
+### 🔐 Security & Ops Hardening
+
+- **SSRF 防护加固**：`/api/img` 与 `/api/embed-check` 阻断云元数据/链路本地地址（如 `169.254.169.254`、`100.100.100.200`、`metadata.google.internal`），未登录访客仅允许按需抓取/探测已收录工具的链接，避免公网实例被滥用为内网探测跳板。
+- **管理员密码 bcrypt 哈希 + 登录限流 + 弱口令提醒**：新库及修改密码全面使用 `bcrypt` 存储，老库明文密码在首次成功登录后自动无感升级为 `bcrypt`；`/api/login` 新增按 IP 滑动窗口防爆破限流（5 分钟 10 次失败返回 `429`）；使用默认 `admin/admin` 时管理后台顶部展示修改提醒横幅。
+- **健康检查 `/healthz` + 优雅停机**：新增 `GET /healthz` 校验数据库连通性并写入 `Dockerfile` `HEALTHCHECK`；`main.go` 监听 `SIGINT`/`SIGTERM`，平滑排空 HTTP 请求、等待后台图标抓取任务收敛并安全关闭数据库连接。
+- **整站一键备份与还原**：新增 `GET /api/admin/backup` 与 `POST /api/admin/restore` 及后台设置页可视化入口，一键导出/还原站点设置、多级分类树、全部书签、搜索引擎与本地图标缓存（还原时保留管理员账号与 API Token）。
+
+### ⚡ Performance & UX Enhancements
+
+- **Spotlight 命令面板 (`⌘K`)**：按 `⌘K` / `Ctrl+K` 或点击搜索框快捷键唤起全局命令面板，支持键盘 `↑↓` / `Enter` 一键检索直达书签、切换 5 套主题、切换明暗/内外网/打开方式或跳转后台。
+- **「最近常用」快捷置顶条**：自动统计本机高频访问书签并在默认首页顶部展示精简「最近常用」栏（支持随时一键清空）。
+- **前端首屏分包与打包瘦身**：`vite.config.ts` 新增构建前自动清理过期 `public/assets` 与按 vendor/弹窗拆包（`ToolFormModal`/`EmbedViewerModal`/`CommandPalette` 懒加载），移除未使用的旧静态资源 `image.png`/`bg.webp`。
+- **扩展真尺寸图标合规**：按 `16×16`、`32×32`、`48×48`、`128×128` 真实像素重裁 `apps/extension/public/icon/`，满足 Chrome Web Store / Edge Add-ons / Firefox AMO 上架规范。
+
 ## [3.2.0] - 2026-12-14
 
 ### ✨ Features

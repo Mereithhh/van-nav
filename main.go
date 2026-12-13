@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"flag"
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"path"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/mereith/nav/database"
@@ -68,6 +71,7 @@ func SetupRouter() *gin.Engine {
 		gzip.WithExcludedExtensions([]string{".png", ".jpg", ".jpeg", ".ico", ".svg", ".webp"}),
 		gzip.WithExcludedPaths([]string{"/mcp"}),
 	))
+	router.GET("/healthz", handler.HealthzHandler)
 	router.GET("/manifest.json", handler.ManifastHanlder)
 	router.GET("/s/:slug", handler.ShortlinkRedirectHandler)
 	router.Use(Serve("/", BinaryFileSystem(fs, "public")))
@@ -124,6 +128,10 @@ func SetupRouter() *gin.Engine {
 			admin.GET("/sync/state", handler.GetSyncStateHandler)
 			admin.GET("/sync/pull", handler.PullSyncHandler)
 			admin.POST("/sync/push", handler.PushSyncHandler)
+
+			// v3.3: Full Site Backup & Restore
+			admin.GET("/backup", handler.ExportBackupHandler)
+			admin.POST("/restore", handler.RestoreBackupHandler)
 		}
 	}
 	return router
@@ -182,7 +190,26 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		logger.LogError("应用启动失败，错误: %s", err)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			logger.LogError("应用启动失败，错误: %s", err)
+			stop()
+		}
+	}()
+
+	<-ctx.Done()
+	logger.LogInfo("收到停止信号，正在优雅关闭服务…")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.LogError("HTTP 服务关闭异常: %v", err)
 	}
+	service.WaitPendingIconTasks()
+	if database.DB != nil {
+		_ = database.DB.Close()
+	}
+	logger.LogInfo("服务已安全退出")
 }

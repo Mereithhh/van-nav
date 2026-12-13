@@ -12,7 +12,9 @@ import type {
   RefreshLogosResult,
   SearchEngine,
   Setting,
+  SiteBackup,
   SiteConfig,
+  SiteRestoreResult,
   SyncPullResponse,
   SyncPushRequest,
   SyncPushResponse,
@@ -218,6 +220,15 @@ export function createVanNavClient(options: VanNavClientOptions = {}) {
       request<SyncPushResponse>('/api/admin/sync/push', {
         method: 'POST',
         body: JSON.stringify(payload),
+      }),
+
+    // Full Site Backup & Restore
+    exportBackup: (includeImgs = true) =>
+      request<SiteBackup>(`/api/admin/backup?includeImgs=${includeImgs ? '1' : '0'}`),
+    restoreBackup: (backup: SiteBackup) =>
+      request<SiteRestoreResult>('/api/admin/restore', {
+        method: 'POST',
+        body: JSON.stringify(backup),
       }),
   };
 }

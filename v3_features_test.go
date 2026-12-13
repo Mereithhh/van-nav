@@ -12,6 +12,7 @@ import (
 	"github.com/mereith/nav/database"
 	"github.com/mereith/nav/service"
 	"github.com/mereith/nav/types"
+	"github.com/mereith/nav/utils"
 )
 
 func TestV3NestedCategoriesTagsShortlinksAndCustomAdminPath(t *testing.T) {
@@ -238,14 +239,20 @@ func TestV3BookmarkHTMLImportExportAndSyncProtocol(t *testing.T) {
 		t.Fatalf("unexpected sync push response: %+v", pushBody.Data)
 	}
 
-	// 3. Embeddability probe (#73)
+	// 3. Embeddability probe (#73) — unauthenticated unknown URL must be rejected (SSRF guard)
 	blockedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer blockedSrv.Close()
 
-	embResp := doJSON(t, http.MethodGet, srv.URL+"/api/embed-check?url="+blockedSrv.URL, "", nil)
+	unauthEmb := doJSON(t, http.MethodGet, srv.URL+"/api/embed-check?url="+blockedSrv.URL, "", nil)
+	unauthEmb.Body.Close()
+	if unauthEmb.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected unauthenticated unknown embed-check to return 403, got %d", unauthEmb.StatusCode)
+	}
+
+	embResp := doJSON(t, http.MethodGet, srv.URL+"/api/embed-check?url="+blockedSrv.URL, token, nil)
 	defer embResp.Body.Close()
 	var embBody struct {
 		Data types.EmbedCheckResult `json:"data"`
@@ -367,5 +374,161 @@ func TestIssue68PureInternalToolBatchLogoRefreshAndSettings(t *testing.T) {
 	}
 	if after.ThemePreset != "classic" {
 		t.Fatalf("expected default themePreset to be classic, got %q", after.ThemePreset)
+	}
+}
+
+func TestV33SecurityHardeningHealthzAndFullBackupRestore(t *testing.T) {
+	srv, token := setupTestServer(t)
+
+	// 1. /healthz readiness endpoint
+	hz, err := http.Get(srv.URL + "/healthz")
+	if err != nil {
+		t.Fatalf("GET /healthz failed: %v", err)
+	}
+	defer hz.Body.Close()
+	if hz.StatusCode != http.StatusOK {
+		t.Fatalf("expected /healthz 200, got %d", hz.StatusCode)
+	}
+	var hzBody map[string]any
+	_ = json.NewDecoder(hz.Body).Decode(&hzBody)
+	if hzBody["status"] != "ok" || hzBody["db"] != "sqlite" {
+		t.Fatalf("unexpected /healthz body: %+v", hzBody)
+	}
+
+	// 2. Bcrypt storage & default password flag
+	adminUser := service.GetUser("admin")
+	if !utils.IsBcryptHash(adminUser.Password) {
+		t.Fatalf("expected seeded admin password to be bcrypt hashed, got %q", adminUser.Password)
+	}
+	allResp := doJSON(t, http.MethodGet, srv.URL+"/api/admin/all", token, nil)
+	defer allResp.Body.Close()
+	var allBody struct {
+		Data struct {
+			IsDefaultPassword bool `json:"isDefaultPassword"`
+		} `json:"data"`
+	}
+	_ = json.NewDecoder(allResp.Body).Decode(&allBody)
+	if !allBody.Data.IsDefaultPassword {
+		t.Fatalf("expected isDefaultPassword=true for default admin/admin")
+	}
+
+	// Legacy plaintext password transparently upgrades to bcrypt on login
+	_, _ = database.DB.Exec("UPDATE `nav_user` SET `password` = ? WHERE `name` = 'admin'", "legacy-plain")
+	legacyLogin := doJSON(t, http.MethodPost, srv.URL+"/api/login", "", map[string]string{
+		"name":     "admin",
+		"password": "legacy-plain",
+	})
+	legacyLogin.Body.Close()
+	if legacyLogin.StatusCode != http.StatusOK {
+		t.Fatalf("expected legacy plaintext login to succeed, got %d", legacyLogin.StatusCode)
+	}
+	upgraded := service.GetUser("admin")
+	if !utils.IsBcryptHash(upgraded.Password) {
+		t.Fatalf("expected legacy plaintext password to auto-upgrade to bcrypt")
+	}
+
+	// 3. Login rate limiter blocks brute force with 429 after 10 failures
+	for i := 0; i < 10; i++ {
+		bad := doJSON(t, http.MethodPost, srv.URL+"/api/login", "", map[string]string{
+			"name":     "admin",
+			"password": "wrong-password",
+		})
+		bad.Body.Close()
+		if bad.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("attempt %d expected 401, got %d", i+1, bad.StatusCode)
+		}
+	}
+	throttled := doJSON(t, http.MethodPost, srv.URL+"/api/login", "", map[string]string{
+		"name":     "admin",
+		"password": "wrong-password",
+	})
+	throttled.Body.Close()
+	if throttled.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 Too Many Requests after 10 bad logins, got %d", throttled.StatusCode)
+	}
+	utils.DefaultLoginLimiter.Reset()
+
+	// 4. SSRF guard blocks cloud metadata targets on both /api/img and /api/embed-check
+	ssrfImg := doJSON(t, http.MethodGet, srv.URL+"/api/img?url=http://169.254.169.254/latest/meta-data/", token, nil)
+	ssrfImg.Body.Close()
+	if ssrfImg.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected SSRF /api/img to return 403, got %d", ssrfImg.StatusCode)
+	}
+	ssrfEmb := doJSON(t, http.MethodGet, srv.URL+"/api/embed-check?url=http://169.254.169.254/latest/meta-data/", token, nil)
+	ssrfEmb.Body.Close()
+	if ssrfEmb.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected SSRF /api/embed-check to return 403, got %d", ssrfEmb.StatusCode)
+	}
+
+	// 5. Full Site Backup & Restore round-trip
+	parentId, err := service.AddCatelog(types.AddCatelogDto{Name: "RootCat", Sort: 1})
+	if err != nil {
+		t.Fatalf("add root cat: %v", err)
+	}
+	pid := int(parentId)
+	childId, err := service.AddCatelog(types.AddCatelogDto{Name: "ChildCat", ParentId: &pid, Sort: 2})
+	if err != nil {
+		t.Fatalf("add child cat: %v", err)
+	}
+	cid := int(childId)
+	_, err = service.AddTool(types.AddToolDto{
+		Name:      "BackupTool",
+		Url:       "https://backup.example.com",
+		Catelog:   "ChildCat",
+		CatelogId: &cid,
+		Tags:      []string{"ops", "backup"},
+		ShortCode: "bk",
+	})
+	if err != nil {
+		t.Fatalf("add tool: %v", err)
+	}
+
+	expResp := doJSON(t, http.MethodGet, srv.URL+"/api/admin/backup", token, nil)
+	defer expResp.Body.Close()
+	if expResp.StatusCode != http.StatusOK {
+		t.Fatalf("export backup status = %d", expResp.StatusCode)
+	}
+	var expBody struct {
+		Data types.SiteBackup `json:"data"`
+	}
+	if err := json.NewDecoder(expResp.Body).Decode(&expBody); err != nil {
+		t.Fatalf("decode backup: %v", err)
+	}
+	if expBody.Data.Version != 1 || len(expBody.Data.Catelogs) != 2 || len(expBody.Data.Tools) != 1 {
+		t.Fatalf("unexpected exported backup: %+v", expBody.Data)
+	}
+
+	// Wipe tools & categories, then restore from snapshot
+	_, _ = database.DB.Exec("DELETE FROM `nav_table`")
+	_, _ = database.DB.Exec("DELETE FROM `nav_catelog`")
+
+	resResp := doJSON(t, http.MethodPost, srv.URL+"/api/admin/restore", token, expBody.Data)
+	defer resResp.Body.Close()
+	if resResp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(resResp.Body)
+		t.Fatalf("restore backup failed: %d %s", resResp.StatusCode, string(raw))
+	}
+	var resBody struct {
+		Data types.SiteRestoreResult `json:"data"`
+	}
+	_ = json.NewDecoder(resResp.Body).Decode(&resBody)
+	if resBody.Data.Catelogs != 2 || resBody.Data.Tools != 1 {
+		t.Fatalf("unexpected restore counts: %+v", resBody.Data)
+	}
+
+	// Verify restored parent/child link & tool mapping stayed intact
+	restoredCats := service.GetAllCatelog()
+	var childHasParent bool
+	for _, c := range restoredCats {
+		if c.Name == "ChildCat" && c.ParentId != nil && *c.ParentId > 0 {
+			childHasParent = true
+		}
+	}
+	if !childHasParent {
+		t.Fatalf("expected ChildCat to preserve nested parentId after restore: %+v", restoredCats)
+	}
+	restoredTools := service.GetAllTool()
+	if len(restoredTools) != 1 || restoredTools[0].ShortCode != "bk" {
+		t.Fatalf("unexpected restored tools: %+v", restoredTools)
 	}
 }

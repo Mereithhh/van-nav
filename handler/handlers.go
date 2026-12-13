@@ -4,9 +4,11 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/mereith/nav/database"
@@ -218,10 +220,16 @@ func GetLogoImgHandler(c *gin.Context) {
 		return
 	}
 
+	if utils.IsBlockedSSRFTarget(rawURL) {
+		c.Status(http.StatusForbidden)
+		return
+	}
+
 	img, found := service.GetImgFromDB(rawURL)
 	if !found {
-		// Trigger bounded async fetch for future requests and return 404 so frontend displays clean fallback (#110)
-		if strings.HasPrefix(rawURL, "http://") || strings.HasPrefix(rawURL, "https://") {
+		// Only fetch uncached logos on demand if caller is authenticated or URL belongs to a stored tool
+		if (strings.HasPrefix(rawURL, "http://") || strings.HasPrefix(rawURL, "https://")) &&
+			(utils.IsLogin(c) || service.IsKnownToolURL(rawURL)) {
 			service.UpdateImgAsync(rawURL)
 		}
 		c.Status(http.StatusNotFound)
@@ -247,20 +255,21 @@ func GetAdminAllDataHandler(c *gin.Context) {
 	tokens := service.GetApiTokens()
 	username, _ := c.Get("username")
 	uid, _ := c.Get("uid")
+	primaryUser := service.GetFirstUser()
 	if username == "apiToken" || username == nil {
-		u := service.GetFirstUser()
-		username = u.Name
-		uid = u.Id
+		username = primaryUser.Name
+		uid = primaryUser.Id
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"tools":      tools,
-			"catelogs":   catelogs,
-			"tags":       service.GetAllTags(tools),
-			"setting":    setting,
-			"siteConfig": siteConfig,
-			"syncState":  service.GetSyncState(),
+			"tools":             tools,
+			"catelogs":          catelogs,
+			"tags":              service.GetAllTags(tools),
+			"setting":           setting,
+			"siteConfig":        siteConfig,
+			"syncState":         service.GetSyncState(),
+			"isDefaultPassword": service.IsUsingDefaultAdminPassword(primaryUser),
 			"user": gin.H{
 				"name": username,
 				"id":   uid,
@@ -271,6 +280,17 @@ func GetAdminAllDataHandler(c *gin.Context) {
 }
 
 func LoginHandler(c *gin.Context) {
+	clientIP := c.ClientIP()
+	if ok, retryAfter := utils.DefaultLoginLimiter.Allow(clientIP); !ok {
+		secs := int(retryAfter.Seconds())
+		c.Header("Retry-After", strconv.Itoa(secs))
+		c.JSON(http.StatusTooManyRequests, gin.H{
+			"success":      false,
+			"errorMessage": fmt.Sprintf("登录尝试过于频繁，请在 %d 秒后重试", secs),
+		})
+		return
+	}
+
 	var loginDto types.LoginDto
 	if err := c.ShouldBindJSON(&loginDto); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -281,18 +301,25 @@ func LoginHandler(c *gin.Context) {
 	}
 	user := service.GetUser(loginDto.Name)
 	if user.Name == "" {
+		utils.DefaultLoginLimiter.RecordFailure(clientIP)
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"success":      false,
 			"errorMessage": "用户不存在",
 		})
 		return
 	}
-	if user.Password != loginDto.Password {
+	matched, needsUpgrade := utils.VerifyPassword(user.Password, loginDto.Password)
+	if !matched {
+		utils.DefaultLoginLimiter.RecordFailure(clientIP)
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"success":      false,
 			"errorMessage": "密码错误",
 		})
 		return
+	}
+	utils.DefaultLoginLimiter.RecordSuccess(clientIP)
+	if needsUpgrade {
+		service.UpgradeUserPasswordHash(user.Id, loginDto.Password)
 	}
 	token, err := utils.SignJWT(user)
 	if err != nil {
@@ -708,6 +735,14 @@ func EmbedCheckHandler(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": "缺少 url 参数"})
 		return
 	}
+	if utils.IsBlockedSSRFTarget(rawURL) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "errorMessage": "禁止探测受保护地址"})
+		return
+	}
+	if !utils.IsLogin(c) && !service.IsKnownToolURL(rawURL) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "errorMessage": "仅允许探测已收录的工具链接"})
+		return
+	}
 	result := service.CheckEmbeddable(rawURL)
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
 }
@@ -771,6 +806,53 @@ func RefreshLogosHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "批量抓取图标完成",
+		"data":    res,
+	})
+}
+
+// HealthzHandler reports live process and database readiness for Docker/Kubernetes probes.
+func HealthzHandler(c *gin.Context) {
+	if database.DB == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error", "error": "database not initialized"})
+		return
+	}
+	if err := database.DB.Ping(); err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error", "error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status": "ok",
+		"db":     string(database.CurrentDriver()),
+	})
+}
+
+// ExportBackupHandler exports a complete portable JSON snapshot of site settings, categories, tools, search engines, and icon cache.
+func ExportBackupHandler(c *gin.Context) {
+	includeImgs := c.DefaultQuery("includeImgs", "1") != "0"
+	backup := service.ExportFullBackup(includeImgs)
+	filename := fmt.Sprintf("van-nav-backup-%s.json", time.Now().Format("20060102-150405"))
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    backup,
+	})
+}
+
+// RestoreBackupHandler restores a full site backup snapshot while preserving user credentials and API tokens.
+func RestoreBackupHandler(c *gin.Context) {
+	var backup types.SiteBackup
+	if err := c.ShouldBindJSON(&backup); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": err.Error()})
+		return
+	}
+	res, err := service.RestoreFullBackup(backup)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "整站数据还原成功",
 		"data":    res,
 	})
 }

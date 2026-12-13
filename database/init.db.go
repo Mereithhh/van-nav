@@ -286,7 +286,11 @@ func seedDefaults() error {
 		return err
 	}
 	if userCount == 0 {
-		if _, err := DB.Exec("INSERT INTO `nav_user` (`id`, `name`, `password`) VALUES (?, ?, ?)", utils.GenerateId(), "admin", "admin"); err != nil {
+		hashedPwd, err := utils.HashPassword("admin")
+		if err != nil {
+			return fmt.Errorf("hash default password: %w", err)
+		}
+		if _, err := DB.Exec("INSERT INTO `nav_user` (`id`, `name`, `password`) VALUES (?, ?, ?)", utils.GenerateId(), "admin", hashedPwd); err != nil {
 			return err
 		}
 	}

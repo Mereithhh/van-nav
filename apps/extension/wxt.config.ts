@@ -9,7 +9,7 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: 'Van Nav — 智能导航与书签同步',
     description: '一键收藏网页、地址栏快捷检索 (vn)、跨浏览器（Chrome/Edge/Firefox/Safari）多级书签双向增量同步。',
-    version: '3.2.0',
+    version: '3.3.0',
     permissions: ['storage', 'activeTab', 'tabs', 'bookmarks', 'contextMenus', 'alarms'],
     host_permissions: ['<all_urls>'],
     omnibox: { keyword: 'vn' },
