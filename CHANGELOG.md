@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.2.0] - 2026-12-14
+
+### ✨ Features
+
+- **全架构 MIPS 平台原生单二进制支持 (#54)**：新增 `linux/mips`、`linux/mipsle`、`linux/mips64`、`linux/mips64le`（`GOMIPS=softfloat`）无 CGO 纯 Go 构建与 GoReleaser 发布产物；通过 Go build tags 自动在 MIPS 架构切换纯 Go SQLite 驱动（`ncruces/go-sqlite3`），非 MIPS 架构保持 `modernc.org/sqlite`，同时完整支持 MySQL / MariaDB，开箱适配 OpenWrt 等路由器环境。
+- **全面焕新 v3 宣传截图与图文教程**：通过 Playwright 自动化脚本 `e2e/scripts/capture-showcase.ts` 采集高分（2x）PC / Pad / Phone 明暗预览、5 套主题拼图、现代化后台与真实 Chrome MV3 扩展截图，全面更新 `README.md` 与 `docs/extension-install.md` 并清理旧版截图。
+
+## [3.1.1] - 2026-12-14
+
+### 🐛 Bug Fixes
+
+- **修复 Go `-race` 测试中后台异步抓取图标竞态**：使用 `iconTasksWG` 追踪异步图标任务并在测试清理前等待收敛，保证 GoReleaser / CI 全量竞态检查稳定通过。
+
 ## [3.1.0] - 2026-12-13
 
 ### 🐛 Bug Fixes

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
-	_ "modernc.org/sqlite"
 
 	"github.com/mereith/nav/logger"
 	"github.com/mereith/nav/utils"
@@ -73,8 +72,7 @@ func InitDBWithConfig(cfg Config) error {
 				utils.PathExistsOrCreate(dir)
 			}
 		}
-		dsn := dbFile + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
-		db, err = sql.Open("sqlite", dsn)
+		db, err = openSQLite(dbFile)
 		if err != nil {
 			return fmt.Errorf("open sqlite: %w", err)
 		}
