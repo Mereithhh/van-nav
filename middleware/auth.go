@@ -4,15 +4,16 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/mereith/nav/database"
 	"github.com/mereith/nav/utils"
 )
 
-// 定义一个 JWT 的中间件, 除了校验 jtw，还要校验之前签发的 api token 只要一样就放行。
+// JWTMiddleware validates either an active API Token or a signed user JWT.
+// Accepts both "Authorization: Bearer <token>" and raw "Authorization: <token>".
 func JWTMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		rawToken := c.Request.Header.Get("Authorization")
+		rawToken := utils.ExtractToken(c)
 		if rawToken == "" {
 			c.JSON(http.StatusUnauthorized, gin.H{
 				"success":      false,
@@ -24,14 +25,13 @@ func JWTMiddleware() gin.HandlerFunc {
 
 		if database.HasApiToken(rawToken) {
 			c.Set("username", "apiToken")
-			c.Set("uid", 1)
+			c.Set("uid", 0)
 			c.Next()
 			return
 		}
 
-		// 解析 token
 		token, err := utils.ParseJWT(rawToken)
-		if err != nil {
+		if err != nil || !token.Valid {
 			c.JSON(http.StatusUnauthorized, gin.H{
 				"success":      false,
 				"errorMessage": "未登录",
@@ -39,8 +39,8 @@ func JWTMiddleware() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		// 把名称加到上下文
-		if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
+
+		if claims, ok := token.Claims.(jwt.MapClaims); ok {
 			c.Set("username", claims["name"])
 			c.Set("uid", claims["id"])
 			c.Next()
@@ -50,7 +50,6 @@ func JWTMiddleware() gin.HandlerFunc {
 				"errorMessage": "未登录",
 			})
 			c.Abort()
-			return
 		}
 	}
 }

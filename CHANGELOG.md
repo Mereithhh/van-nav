@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.0.0] - 2026-12-13
+
+### 🚀 Features
+
+- **原生内置 MCP Server**：支持 Streamable HTTP（`/mcp`，复用 API Token 鉴权）与本地 `--mcp-stdio` 模式，提供 `list_tools`、`search_tools`、`add_tool`、`update_tool`、`delete_tool`、`list_catelogs`、`manage_catelog`、`check_dead_links` 8 个工具；后台 API Token 页新增一键复制的客户端配置指引。
+- **外网 / 内网双地址**：工具支持配置可选 `internalUrl`，当存在内网地址时首页自动展示外网/内网模式切换按钮。
+- **批量死链检测**：新增 `POST /api/admin/checkLinks` 与后台「检测死链」功能，展示状态码与延迟并支持一键选中所有异常链接清理。
+- **图标体验全面升级**：支持剪贴板 `Ctrl+V` 粘贴与本地图片上传（转 Data URL）；图片加载失败或留空时展示彩色首字母兜底头像；支持后台配置自定义 `faviconFallback`（`{host}` 模板）。
+- **首页快捷操作**：卡片悬停支持一键复制链接，登录状态下支持首页直接快捷编辑卡片。
+- **隐私模式 & 外观增强**：新增 `privateMode`（未登录自动跳转登录页）、默认主题配置、`disableTimeBasedTheme`、隐藏主题切换按钮、系统暗色模式实时监听、搜索引擎卡片开关、顶部公告/底部版权与自定义 CSS 注入。
+- **前端构建升级**：从已弃用的 CRA (`react-scripts`) 迁移至 **Vite 6**，打包速度提升 10x+，移除容易造成旧数据残留的 Workbox 缓存。
+
+### 🐛 Bug Fixes
+
+- 修复 `GetSetting()` 多余 SQL 参数导致隐藏管理后台/隐藏 Github/默认跳转方式等设置全部不生效的问题 (#118)。
+- 修复后台「系统设置」「工具管理」「分类管理」中 `<Switch>` 缺少 `valuePropName="checked"` 导致开关回显和提交异常的问题 (#104, #118)。
+- 修复升级旧数据库时 `nav_catelog_new already exists` 启动报错以及 `hide`/`sort` NULL 扫描失败问题 (#75, #104)。
+- 修复 `/api/img` 按 URL 后缀猜 MIME 导致无后缀 SVG 或带 query 参数图片无法显示的问题，改为读取文件头内容嗅探 (#40)。
+- 修复同步抓取图标且无 HTTP 超时配合 3s `WriteTimeout` 导致新增/编辑工具卡死超时的问题 (#55, #110, #122)。
+- 修复升级 JWT 至 `golang-jwt/jwt/v5` 并持久化签名密钥到数据库，重启服务不再导致 API Token 失效；支持 `Authorization: Bearer <token>` 与 CORS 跨域 (#63)。
+- 修复删除工具前未清理 `nav_img` 导致的图标垃圾残留；修复导入工具丢失排序、隐藏状态与内网地址的问题。
+- 修复搜索快捷键拦截 `Ctrl+C`/`Cmd+C`、正则 `/g` 导致隔次按键失效、虚拟卡片 `catelogs` 拼写错误以及分类表格 ID 跳号问题 (#62, #64)。
+- 修复 GoReleaser / Docker CI 过旧版本与 `::set-output` 弃用问题，修复 README 错别字 (#124)。
+
 ## [1.12.1] - 2025-01-17
 
 ### 🚀 Features

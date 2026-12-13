@@ -1,9 +1,10 @@
 package handler
 
 import (
+	"database/sql"
 	"encoding/base64"
+	"errors"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -17,7 +18,7 @@ import (
 
 func ExportToolsHandler(c *gin.Context) {
 	tools := service.GetAllTool()
-	c.JSON(200, gin.H{
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "导出工具成功",
 		"data":    tools,
@@ -26,38 +27,37 @@ func ExportToolsHandler(c *gin.Context) {
 
 func ImportToolsHandler(c *gin.Context) {
 	var tools []types.Tool
-	err := c.ShouldBindJSON(&tools)
-	if err != nil {
-		utils.CheckErr(err)
+	if err := c.ShouldBindJSON(&tools); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-	// 导入所有工具
-	service.ImportTools(tools)
-	c.JSON(200, gin.H{
+	if err := service.ImportTools(tools); err != nil {
+		logger.LogError("导入工具失败: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success":      false,
+			"errorMessage": err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "导入工具成功",
 	})
 }
 
 func DeleteApiTokenHandler(c *gin.Context) {
-	// 删除 Token
 	id := c.Param("id")
-	sql_delete_api_token := `
-		UPDATE nav_api_token
-		SET disabled = 1
-		WHERE id = ?;
-		`
-	stmt, err := database.DB.Prepare(sql_delete_api_token)
-	utils.CheckErr(err)
-	res, err := stmt.Exec(id)
-	utils.CheckErr(err)
-	_, err = res.RowsAffected()
-	utils.CheckErr(err)
-	c.JSON(200, gin.H{
+	if err := service.DeleteApiToken(id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success":      false,
+			"errorMessage": err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "删除 API Token 成功",
 	})
@@ -65,9 +65,7 @@ func DeleteApiTokenHandler(c *gin.Context) {
 
 func AddApiTokenHandler(c *gin.Context) {
 	var token types.AddTokenDto
-	err := c.ShouldBindJSON(&token)
-	if err != nil {
-		utils.CheckErr(err)
+	if err := c.ShouldBindJSON(&token); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
@@ -75,24 +73,27 @@ func AddApiTokenHandler(c *gin.Context) {
 		return
 	}
 	newId := utils.GenerateId()
-	var signedJwt string
-	signedJwt, err = utils.SignJWTForAPI(token.Name, newId)
+	signedJwt, err := utils.SignJWTForAPI(token.Name, newId)
 	if err != nil {
-		utils.CheckErr(err)
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-	service.AddApiTokenInDB(types.Token{
+	if err := service.AddApiTokenInDB(types.Token{
 		Name:     token.Name,
 		Value:    signedJwt,
 		Id:       newId,
 		Disabled: 0,
-	})
-	// 签名 jwt
-	c.JSON(200, gin.H{
+	}); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success":      false,
+			"errorMessage": err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
 			"id":    newId,
@@ -106,24 +107,21 @@ func AddApiTokenHandler(c *gin.Context) {
 func UpdateSettingHandler(c *gin.Context) {
 	var data types.Setting
 	if err := c.ShouldBindJSON(&data); err != nil {
-		utils.CheckErr(err)
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-	logger.LogInfo("更新配置: %+v", data)
-	err := service.UpdateSetting(data)
-	if err != nil {
-		utils.CheckErr(err)
-		c.JSON(http.StatusBadRequest, gin.H{
+	logger.LogInfo("更新配置: title=%s hideAdmin=%v hideGithub=%v privateMode=%v", data.Title, data.HideAdmin, data.HideGithub, data.PrivateMode)
+	if err := service.UpdateSetting(data); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-	c.JSON(200, gin.H{
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "更新配置成功",
 	})
@@ -132,124 +130,121 @@ func UpdateSettingHandler(c *gin.Context) {
 func UpdateUserHandler(c *gin.Context) {
 	var data types.UpdateUserDto
 	if err := c.ShouldBindJSON(&data); err != nil {
-		utils.CheckErr(err)
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-	service.UpdateUser(data)
-	c.JSON(200, gin.H{
+	if err := service.UpdateUser(data); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success":      false,
+			"errorMessage": err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "更新用户成功",
 	})
 }
 
-func UpdateSiteConfigHandler(c *gin.Context) {
-	var data types.SiteConfig
-	if err := c.ShouldBindJSON(&data); err != nil {
-		utils.CheckErr(err)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success":      false,
-			"errorMessage": err.Error(),
-		})
-		return
-	}
-	logger.LogInfo("更新网站配置: %+v", data)
-	err := service.UpdateSiteConfig(data)
-	if err != nil {
-		utils.CheckErr(err)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success":      false,
-			"errorMessage": err.Error(),
-		})
-		return
-	}
-	c.JSON(200, gin.H{
-		"success": true,
-		"message": "更新网站配置成功",
-	})
-}
-
 func GetAllHandler(c *gin.Context) {
-	tools := service.GetAllTool()
-	// 获取全部数据
-	catelogs := service.GetAllCatelog()
-	if !utils.IsLogin(c) {
-		// 过滤掉隐藏工具
-		tools = utils.FilterHideTools(tools, catelogs)
+	setting := service.GetSetting()
+	isLogin := utils.IsLogin(c)
+
+	// Private mode (#77): unauthenticated visitors only get setting + authRequired flag
+	if setting.PrivateMode && !isLogin {
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"data": gin.H{
+				"tools":        []types.Tool{},
+				"catelogs":     []types.Catelog{},
+				"setting":      setting,
+				"isLogin":      false,
+				"authRequired": true,
+			},
+		})
+		return
 	}
-	if !utils.IsLogin(c) {
-		// 过滤掉隐藏分类
+
+	tools := service.GetAllTool()
+	catelogs := service.GetAllCatelog()
+	if !isLogin {
+		tools = utils.FilterHideTools(tools, catelogs)
 		catelogs = utils.FilterHideCates(catelogs)
 	}
-	setting := service.GetSetting()
 	siteConfig := service.GetSiteConfig()
-	c.JSON(200, gin.H{
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"tools":      tools,
-			"catelogs":   catelogs,
-			"setting":    setting,
-			"siteConfig": siteConfig,
+			"tools":        tools,
+			"catelogs":     catelogs,
+			"setting":      setting,
+			"siteConfig":   siteConfig,
+			"isLogin":      isLogin,
+			"authRequired": false,
 		},
 	})
 }
 
 func GetLogoImgHandler(c *gin.Context) {
-	url := c.Query("url")
-	if url == "" {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success":      false,
-			"errorMessage": "URL参数不能为空",
-		})
+	rawURL := strings.TrimSpace(c.Query("url"))
+	if rawURL == "" {
+		c.Status(http.StatusNotFound)
 		return
 	}
-	img := service.GetImgFromDB(url)
-	if img.Value == "" {
-		c.JSON(http.StatusNotFound, gin.H{
-			"success":      false,
-			"errorMessage": "未找到图片",
-		})
+
+	// Pass through data: URIs directly if someone hits /api/img?url=data:...
+	if strings.HasPrefix(rawURL, "data:") {
+		parts := strings.SplitN(rawURL, ",", 2)
+		if len(parts) == 2 && strings.Contains(parts[0], ";base64") {
+			mime := strings.TrimSuffix(strings.TrimPrefix(parts[0], "data:"), ";base64")
+			if decoded, err := base64.StdEncoding.DecodeString(parts[1]); err == nil {
+				c.Header("Cache-Control", "public, max-age=86400")
+				c.Data(http.StatusOK, mime, decoded)
+				return
+			}
+		}
+		c.Status(http.StatusBadRequest)
 		return
 	}
-	imgBuffer, err := base64.StdEncoding.DecodeString(img.Value)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success":      false,
-			"errorMessage": "图片解码失败",
-		})
+
+	img, found := service.GetImgFromDB(rawURL)
+	if !found {
+		// Trigger bounded async fetch for future requests and return 404 so frontend displays clean fallback (#110)
+		if strings.HasPrefix(rawURL, "http://") || strings.HasPrefix(rawURL, "https://") {
+			service.UpdateImgAsync(rawURL)
+		}
+		c.Status(http.StatusNotFound)
 		return
 	}
-	l := strings.Split(url, ".")
-	suffix := l[len(l)-1]
-	t := "image/x-icon"
-	if suffix == "svg" || strings.Contains(url, ".svg") {
-		t = "image/svg+xml"
-	} else if suffix == "png" {
-		t = "image/png"
+
+	decoded, err := base64.StdEncoding.DecodeString(img.Value)
+	if err != nil || len(decoded) == 0 {
+		c.Status(http.StatusNotFound)
+		return
 	}
-	// 直接输出二进制数据，避免string转换导致的内存多分配
-	c.Data(http.StatusOK, t, imgBuffer)
+
+	mimeType := utils.DetectImageMIME(decoded, rawURL)
+	c.Header("Cache-Control", "public, max-age=86400")
+	c.Data(http.StatusOK, mimeType, decoded)
 }
 
 func GetAdminAllDataHandler(c *gin.Context) {
-	// 管理员获取全部数据，还有个用户名。
 	tools := service.GetAllTool()
 	catelogs := service.GetAllCatelog()
 	setting := service.GetSetting()
 	siteConfig := service.GetSiteConfig()
 	tokens := service.GetApiTokens()
-	userId, ok := c.Get("uid")
-	if !ok {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success":      false,
-			"errorMessage": "不存在该用户！",
-		})
-		return
+	username, _ := c.Get("username")
+	uid, _ := c.Get("uid")
+	if username == "apiToken" || username == nil {
+		u := service.GetFirstUser()
+		username = u.Name
+		uid = u.Id
 	}
-	c.JSON(200, gin.H{
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
 			"tools":      tools,
@@ -257,8 +252,8 @@ func GetAdminAllDataHandler(c *gin.Context) {
 			"setting":    setting,
 			"siteConfig": siteConfig,
 			"user": gin.H{
-				"name": c.GetString("username"),
-				"id":   userId,
+				"name": username,
+				"id":   uid,
 			},
 			"tokens": tokens,
 		},
@@ -266,421 +261,386 @@ func GetAdminAllDataHandler(c *gin.Context) {
 }
 
 func LoginHandler(c *gin.Context) {
-	var data types.LoginDto
-	if err := c.ShouldBindJSON(&data); err != nil {
-		utils.CheckErr(err)
+	var loginDto types.LoginDto
+	if err := c.ShouldBindJSON(&loginDto); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-	user := service.GetUser(data.Name)
+	user := service.GetUser(loginDto.Name)
 	if user.Name == "" {
-		c.JSON(200, gin.H{
+		c.JSON(http.StatusUnauthorized, gin.H{
 			"success":      false,
-			"errorMessage": "用户名不存在",
+			"errorMessage": "用户不存在",
 		})
 		return
 	}
-	if user.Password != data.Password {
-		c.JSON(200, gin.H{
+	if user.Password != loginDto.Password {
+		c.JSON(http.StatusUnauthorized, gin.H{
 			"success":      false,
 			"errorMessage": "密码错误",
 		})
 		return
 	}
-	// 生成 token
 	token, err := utils.SignJWT(user)
-	utils.CheckErr(err)
-
-	c.JSON(200, gin.H{
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success":      false,
+			"errorMessage": err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "登录成功",
 		"data": gin.H{
-			"user":  user,
+			"user": gin.H{
+				"name": user.Name,
+				"id":   user.Id,
+			},
 			"token": token,
 		},
 	})
-
 }
 
-// 退出登录
 func LogoutHandler(c *gin.Context) {
-	c.JSON(200, gin.H{
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "登出成功",
 	})
 }
 
 func AddToolHandler(c *gin.Context) {
-	// 添加工具
-	var data types.AddToolDto
-	if err := c.ShouldBindJSON(&data); err != nil {
-		utils.CheckErr(err)
+	var tool types.AddToolDto
+	if err := c.ShouldBindJSON(&tool); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-
-	logger.LogInfo("%s 获取 logo: %s", data.Name, data.Logo)
-	id, err := service.AddTool(data)
+	id, err := service.AddTool(tool)
 	if err != nil {
-		utils.CheckErr(err)
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-	if data.Logo == "" {
-		go service.LazyFetchLogo(data.Url, id)
+	if tool.Logo == "" {
+		go service.LazyFetchLogo(tool.Url, id)
 	}
-	c.JSON(200, gin.H{
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
+		"data": gin.H{
+			"id": id,
+		},
 		"message": "添加成功",
 	})
 }
 
 func DeleteToolHandler(c *gin.Context) {
-	// 删除工具
-	id := c.Param("id")
-	sql_delete_tool := `
-		DELETE FROM nav_table WHERE id = ?;
-		`
-	stmt, err := database.DB.Prepare(sql_delete_tool)
-	utils.CheckErr(err)
-	res, err := stmt.Exec(id)
-	utils.CheckErr(err)
-	_, err = res.RowsAffected()
-	utils.CheckErr(err)
-	// 删除工具的 logo，如果有
-	numberId, err := strconv.Atoi(id)
-	utils.CheckErr(err)
-	url1 := service.GetToolLogoUrlById(numberId)
-	urlEncoded := url.QueryEscape(url1)
-	sql_delete_tool_img := `
-		DELETE FROM nav_img WHERE url = ?;
-		`
-	stmt, err = database.DB.Prepare(sql_delete_tool_img)
-	utils.CheckErr(err)
-	res, err = stmt.Exec(urlEncoded)
-	utils.CheckErr(err)
-	_, err = res.RowsAffected()
-	utils.CheckErr(err)
-	c.JSON(200, gin.H{
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success":      false,
+			"errorMessage": "无效的工具 ID",
+		})
+		return
+	}
+	if err := service.DeleteTool(id); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, sql.ErrNoRows) {
+			status = http.StatusNotFound
+		}
+		c.JSON(status, gin.H{
+			"success":      false,
+			"errorMessage": err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "删除成功",
 	})
 }
 
 func UpdateToolHandler(c *gin.Context) {
-	// 更新工具
-	var data types.UpdateToolDto
-	if err := c.ShouldBindJSON(&data); err != nil {
-		utils.CheckErr(err)
+	var tool types.UpdateToolDto
+	if err := c.ShouldBindJSON(&tool); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-	service.UpdateTool(data)
-	if data.Logo == "" {
-		logger.LogInfo("%s 获取 logo: %s", data.Name, data.Logo)
-		go service.LazyFetchLogo(data.Url, int64(data.Id))
+	if paramId, err := strconv.Atoi(c.Param("id")); err == nil && paramId > 0 {
+		tool.Id = paramId
 	}
-
-	c.JSON(200, gin.H{
+	if err := service.UpdateTool(tool); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, sql.ErrNoRows) {
+			status = http.StatusNotFound
+		}
+		c.JSON(status, gin.H{
+			"success":      false,
+			"errorMessage": err.Error(),
+		})
+		return
+	}
+	if tool.Logo == "" {
+		go service.LazyFetchLogo(tool.Url, int64(tool.Id))
+	}
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "更新成功",
 	})
 }
 
 func AddCatelogHandler(c *gin.Context) {
-	// 添加分类
-	var data types.AddCatelogDto
-	if err := c.ShouldBindJSON(&data); err != nil {
-		utils.CheckErr(err)
+	var catelog types.AddCatelogDto
+	if err := c.ShouldBindJSON(&catelog); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-	service.AddCatelog(data)
-
-	c.JSON(200, gin.H{
+	id, err := service.AddCatelog(catelog)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success":      false,
+			"errorMessage": err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
+		"data":    gin.H{"id": id},
 		"message": "增加分类成功",
 	})
 }
 
 func DeleteCatelogHandler(c *gin.Context) {
-	// 删除分类
-	id := c.Param("id")
-	sql_delete_catelog := `
-		DELETE FROM nav_catelog WHERE id = ?;
-		`
-	stmt, err := database.DB.Prepare(sql_delete_catelog)
-	utils.CheckErr(err)
-	res, err := stmt.Exec(id)
-	utils.CheckErr(err)
-	_, err = res.RowsAffected()
-	utils.CheckErr(err)
-	c.JSON(200, gin.H{
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success":      false,
+			"errorMessage": "无效的分类 ID",
+		})
+		return
+	}
+	if err := service.DeleteCatelog(id); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success":      false,
+			"errorMessage": err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "删除分类成功",
 	})
 }
 
 func UpdateCatelogHandler(c *gin.Context) {
-	// 更新分类
-	var data types.UpdateCatelogDto
-	if err := c.ShouldBindJSON(&data); err != nil {
-		utils.CheckErr(err)
+	var catelog types.UpdateCatelogDto
+	if err := c.ShouldBindJSON(&catelog); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-	service.UpdateCatelog(data)
-
-	c.JSON(200, gin.H{
+	if paramId, err := strconv.Atoi(c.Param("id")); err == nil && paramId > 0 {
+		catelog.Id = paramId
+	}
+	if err := service.UpdateCatelog(catelog); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success":      false,
+			"errorMessage": err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "更新分类成功",
 	})
 }
 
-func ManifastHanlder(c *gin.Context) {
+func CheckLinksHandler(c *gin.Context) {
+	var req types.CheckLinksRequestDto
+	_ = c.ShouldBindJSON(&req)
+	results := service.CheckToolLinks(req.Catelog, req.ToolIds, req.TimeoutSeconds)
+	aliveCount, deadCount := 0, 0
+	for _, r := range results {
+		if r.Alive {
+			aliveCount++
+		} else {
+			deadCount++
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"total":   len(results),
+			"alive":   aliveCount,
+			"dead":    deadCount,
+			"results": results,
+		},
+	})
+}
 
+func ManifastHanlder(c *gin.Context) {
 	setting := service.GetSetting()
 	title := setting.Title
-
-	var icons = []gin.H{}
-
+	if title == "" {
+		title = "Van Nav"
+	}
 	logo192 := setting.Logo192
 	if logo192 == "" {
 		logo192 = "logo192.png"
 	}
-
 	logo512 := setting.Logo512
 	if logo512 == "" {
 		logo512 = "logo512.png"
 	}
-
-	icons = append(icons, gin.H{
-		"src":   logo192,
-		"type":  "image/png",
-		"sizes": "192x192",
-	})
-	icons = append(icons, gin.H{
-		"src":   logo512,
-		"type":  "image/png",
-		"sizes": "512x512",
-	})
-
-	if title == "" {
-		title = "Van nav"
-	}
-	c.JSON(200, gin.H{
-		"short_name":       title,
-		"name":             title,
-		"icons":            icons,
+	c.JSON(http.StatusOK, gin.H{
+		"short_name": title,
+		"name":       title,
+		"icons": []gin.H{
+			{
+				"src":   logo192,
+				"type":  "image/png",
+				"sizes": "192x192",
+			},
+			{
+				"src":   logo512,
+				"type":  "image/png",
+				"sizes": "512x512",
+			},
+		},
 		"start_url":        "/",
+		"background_color": "#ffffff",
 		"display":          "standalone",
 		"scope":            "/",
 		"theme_color":      "#000000",
-		"background_color": "#ffffff",
 	})
 }
 
 func UpdateToolsSortHandler(c *gin.Context) {
 	var updates []types.UpdateToolsSortDto
 	if err := c.ShouldBindJSON(&updates); err != nil {
-		utils.CheckErr(err)
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-
-	err := service.UpdateToolsSort(updates)
-	if err != nil {
-		utils.CheckErr(err)
+	if err := service.UpdateToolsSort(updates); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success":      false,
 			"errorMessage": err.Error(),
 		})
 		return
 	}
-
-	c.JSON(200, gin.H{
+	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "更新排序成功",
 	})
 }
 
-// ==================== 搜索引擎相关处理函数 ====================
+func UpdateSiteConfigHandler(c *gin.Context) {
+	var data types.SiteConfig
+	if err := c.ShouldBindJSON(&data); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": err.Error()})
+		return
+	}
+	if err := service.UpdateSiteConfig(data); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "errorMessage": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "更新网站配置成功"})
+}
 
-// 获取所有搜索引擎
 func GetAllSearchEnginesHandler(c *gin.Context) {
 	engines, err := database.GetAllSearchEngines()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success":      false,
-			"errorMessage": err.Error(),
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "errorMessage": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{
-		"success": true,
-		"data":    engines,
-	})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": engines})
 }
 
-// 获取启用的搜索引擎（用于前端搜索功能）
 func GetEnabledSearchEnginesHandler(c *gin.Context) {
 	engines, err := database.GetEnabledSearchEngines()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success":      false,
-			"errorMessage": err.Error(),
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "errorMessage": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{
-		"success": true,
-		"data":    engines,
-	})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": engines})
 }
 
-// 添加搜索引擎
 func AddSearchEngineHandler(c *gin.Context) {
 	var engine types.SearchEngine
-	err := c.ShouldBindJSON(&engine)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success":      false,
-			"errorMessage": err.Error(),
-		})
+	if err := c.ShouldBindJSON(&engine); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": err.Error()})
 		return
 	}
-	
 	id, err := database.AddSearchEngine(engine)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success":      false,
-			"errorMessage": err.Error(),
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "errorMessage": err.Error()})
 		return
 	}
-	
-	c.JSON(200, gin.H{
-		"success": true,
-		"message": "添加搜索引擎成功",
-		"data": gin.H{
-			"id": id,
-		},
-	})
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "添加搜索引擎成功", "data": gin.H{"id": id}})
 }
 
-// 更新搜索引擎
 func UpdateSearchEngineHandler(c *gin.Context) {
 	var engine types.SearchEngine
-	err := c.ShouldBindJSON(&engine)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success":      false,
-			"errorMessage": err.Error(),
-		})
+	if err := c.ShouldBindJSON(&engine); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": err.Error()})
 		return
 	}
-	
-	// 从URL参数获取ID
-	idStr := c.Param("id")
-	id, err := strconv.Atoi(idStr)
+	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success":      false,
-			"errorMessage": "无效的ID",
-		})
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": "无效的ID"})
 		return
 	}
 	engine.Id = id
-	
-	err = database.UpdateSearchEngine(engine)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success":      false,
-			"errorMessage": err.Error(),
-		})
+	if err := database.UpdateSearchEngine(engine); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "errorMessage": err.Error()})
 		return
 	}
-	
-	c.JSON(200, gin.H{
-		"success": true,
-		"message": "更新搜索引擎成功",
-	})
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "更新搜索引擎成功"})
 }
 
-// 删除搜索引擎
 func DeleteSearchEngineHandler(c *gin.Context) {
-	idStr := c.Param("id")
-	id, err := strconv.Atoi(idStr)
+	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success":      false,
-			"errorMessage": "无效的ID",
-		})
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": "无效的ID"})
 		return
 	}
-	
-	err = database.DeleteSearchEngine(id)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success":      false,
-			"errorMessage": err.Error(),
-		})
+	if err := database.DeleteSearchEngine(id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "errorMessage": err.Error()})
 		return
 	}
-	
-	c.JSON(200, gin.H{
-		"success": true,
-		"message": "删除搜索引擎成功",
-	})
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "删除搜索引擎成功"})
 }
 
-// 更新搜索引擎排序
 func UpdateSearchEngineSortHandler(c *gin.Context) {
 	var sortData []struct {
 		Id   int `json:"id"`
 		Sort int `json:"sort"`
 	}
-	err := c.ShouldBindJSON(&sortData)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success":      false,
-			"errorMessage": err.Error(),
-		})
+	if err := c.ShouldBindJSON(&sortData); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "errorMessage": err.Error()})
 		return
 	}
-	
-	err = database.UpdateSearchEngineSort(sortData)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success":      false,
-			"errorMessage": err.Error(),
-		})
+	if err := database.UpdateSearchEngineSort(sortData); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "errorMessage": err.Error()})
 		return
 	}
-	
-	c.JSON(200, gin.H{
-		"success": true,
-		"message": "更新排序成功",
-	})
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "更新排序成功"})
 }

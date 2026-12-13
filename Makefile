@@ -1,43 +1,28 @@
-# Simple Makefile for a Go project
+.PHONY: build build-ui test run run-ui run-api clean
 
-# Build the application
-# all: build test
+build-ui:
+	@echo "Building frontend..."
+	@cd ./ui && pnpm install && pnpm build
+	@rm -rf ./public/* && mkdir -p ./public && cp -r ./ui/build/* ./public/
 
-build:
-	@echo "Building..."
-	@go build -o van-nav .
+build: build-ui
+	@echo "Building binary..."
+	@go build -ldflags="-s -w" -o van-nav .
+
+test:
+	@go test -v -race ./...
+	@cd ./ui && pnpm typecheck
 
 run-ui:
-	@cd ./ui/website && pnpm start
+	@cd ./ui && pnpm dev
 
 run-api:
 	@go run .
 
-# Run the application
 run:
-	@go run .  &
-	@cd ./ui && pnpm run start
+	@go run . &
+	@cd ./ui && pnpm dev
 
-# Clean the binary
 clean:
 	@echo "Cleaning..."
-	@rm -f main
-
-# Live Reload
-watch:
-	@if command -v air > /dev/null; then \
-            air; \
-            echo "Watching...";\
-        else \
-            read -p "Go's 'air' is not installed on your machine. Do you want to install it? [Y/n] " choice; \
-            if [ "$$choice" != "n" ] && [ "$$choice" != "N" ]; then \
-                go install github.com/air-verse/air@latest; \
-                air; \
-                echo "Watching...";\
-            else \
-                echo "You chose not to install air. Exiting..."; \
-                exit 1; \
-            fi; \
-        fi
-
-.PHONY: build run clean watch
+	@rm -f van-nav nav

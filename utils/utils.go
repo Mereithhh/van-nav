@@ -1,12 +1,15 @@
 package utils
 
 import (
+	"bytes"
 	"crypto/tls"
 	"database/sql"
 	"encoding/base64"
-	"io/ioutil"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -14,6 +17,18 @@ import (
 	"github.com/mereith/nav/logger"
 	"github.com/mereith/nav/types"
 )
+
+const (
+	maxLogoBytes    = 2 * 1024 * 1024 // 2MB
+	imgFetchTimeout = 8 * time.Second
+)
+
+var imgHTTPClient = &http.Client{
+	Timeout: imgFetchTimeout,
+	Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	},
+}
 
 func CheckErr(err error) {
 	if err != nil {
@@ -24,13 +39,15 @@ func CheckErr(err error) {
 func CheckTxErr(err error, tx *sql.Tx) {
 	if err != nil {
 		logger.LogError("出现事务异常，回滚事务: %s, 堆栈信息：%s", err, string(debug.Stack()))
-		err2 := tx.Rollback()
-		CheckErr(err2)
+		if tx != nil {
+			err2 := tx.Rollback()
+			CheckErr(err2)
+		}
 	}
 }
 
-func In(target string, str_array []string) bool {
-	for _, element := range str_array {
+func In(target string, strArray []string) bool {
+	for _, element := range strArray {
 		if target == element {
 			return true
 		}
@@ -38,75 +55,115 @@ func In(target string, str_array []string) bool {
 	return false
 }
 
-func GetImgBase64FromUrl(url string) string {
-	imgUrl := url
-	//获取远端图片
-	req, err := http.NewRequest("GET", imgUrl, nil)
-	if err != nil {
-		CheckErr(err)
+// GetImgBase64FromUrl fetches an image URL with bounded timeout & size, rejecting non-2xx/HTML responses.
+func GetImgBase64FromUrl(rawURL string) string {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" || (!strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://")) {
 		return ""
 	}
-	req.Header.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.4896.88 Safari/537.36")
-	client := &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-		},
-	}
-	res, err := client.Do(req)
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
-		CheckErr(err)
+		logger.LogError("构造图标请求失败 %s: %v", rawURL, err)
+		return ""
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	res, err := imgHTTPClient.Do(req)
+	if err != nil {
+		logger.LogError("抓取图标失败 %s: %v", rawURL, err)
 		return ""
 	}
 	defer res.Body.Close()
 
-	// 读取获取的[]byte数据
-	data, _ := ioutil.ReadAll(res.Body)
-
-	imageBase64 := base64.StdEncoding.EncodeToString(data)
-	return imageBase64
-}
-
-func GetSuffixFromUrl(url string) string {
-	suffix := url[strings.LastIndex(url, "."):]
-	return suffix
-}
-func GetMIME(suffix string) string {
-	var t string = "image/x-icon"
-	if suffix == ".svg" {
-		t = "image/svg+xml"
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		logger.LogError("抓取图标返回非 2xx (%d): %s", res.StatusCode, rawURL)
+		return ""
 	}
-	if suffix == ".png" {
-		t = "image/png"
+
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxLogoBytes+1))
+	if err != nil || len(data) == 0 || len(data) > maxLogoBytes {
+		return ""
 	}
-	return t
+
+	// Reject HTML error pages mistakenly served with 200
+	trimmed := bytes.TrimSpace(data)
+	lowerPrefix := strings.ToLower(string(trimmed[:min(len(trimmed), 64)]))
+	if strings.HasPrefix(lowerPrefix, "<!doctype html") || strings.HasPrefix(lowerPrefix, "<html") {
+		return ""
+	}
+
+	return base64.StdEncoding.EncodeToString(data)
 }
 
-func PathExistsOrCreate(path string) {
-	_, err := os.Stat(path)
-	if err == nil {
+// DetectImageMIME sniffs actual decoded image bytes first, falling back to URL path extension.
+func DetectImageMIME(data []byte, rawURL string) string {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) > 0 {
+		prefix := strings.ToLower(string(trimmed[:min(len(trimmed), 256)]))
+		if strings.HasPrefix(prefix, "<svg") || (strings.HasPrefix(prefix, "<?xml") && strings.Contains(prefix, "<svg")) || strings.Contains(prefix, "<svg ") {
+			return "image/svg+xml"
+		}
+		if len(data) >= 4 && data[0] == 0x00 && data[1] == 0x00 && data[2] == 0x01 && data[3] == 0x00 {
+			return "image/x-icon"
+		}
+		if len(data) >= 8 && bytes.Equal(data[:8], []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}) {
+			return "image/png"
+		}
+		if len(data) >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF {
+			return "image/jpeg"
+		}
+		if len(data) >= 6 && (bytes.HasPrefix(data, []byte("GIF87a")) || bytes.HasPrefix(data, []byte("GIF89a"))) {
+			return "image/gif"
+		}
+		if len(data) >= 12 && bytes.Equal(data[:4], []byte("RIFF")) && bytes.Equal(data[8:12], []byte("WEBP")) {
+			return "image/webp"
+		}
+		detected := http.DetectContentType(data)
+		if strings.HasPrefix(detected, "image/") {
+			return detected
+		}
+	}
+
+	if parsed, err := url.Parse(rawURL); err == nil {
+		ext := strings.ToLower(path.Ext(parsed.Path))
+		switch ext {
+		case ".svg":
+			return "image/svg+xml"
+		case ".png":
+			return "image/png"
+		case ".jpg", ".jpeg":
+			return "image/jpeg"
+		case ".webp":
+			return "image/webp"
+		case ".gif":
+			return "image/gif"
+		case ".ico":
+			return "image/x-icon"
+		}
+	}
+	return "image/png"
+}
+
+func PathExistsOrCreate(dirPath string) {
+	if _, err := os.Stat(dirPath); err == nil {
 		return
 	}
-	os.Mkdir(path, os.ModePerm)
+	_ = os.MkdirAll(dirPath, os.ModePerm)
 }
 
 func GenerateId() int {
-	// 生成一个随机 id
-	id := int(time.Now().Unix())
-	return id
+	return int(time.Now().Unix())
 }
 
 func FilterHideTools(tools []types.Tool, cates []types.Catelog) []types.Tool {
-	result := make([]types.Tool, 0)
-	var hideCates []string
-	// 提取出需要隐藏的分类
+	result := make([]types.Tool, 0, len(tools))
+	hideCates := make(map[string]struct{})
 	for _, cate := range cates {
 		if cate.Hide {
-			hideCates = append(hideCates, cate.Name)
+			hideCates[cate.Name] = struct{}{}
 		}
 	}
-	// 过滤工具
 	for _, tool := range tools {
-		if !tool.Hide && !In(tool.Catelog, hideCates) {
+		if _, hiddenCat := hideCates[tool.Catelog]; !tool.Hide && !hiddenCat {
 			result = append(result, tool)
 		}
 	}
@@ -114,7 +171,7 @@ func FilterHideTools(tools []types.Tool, cates []types.Catelog) []types.Tool {
 }
 
 func FilterHideCates(cates []types.Catelog) []types.Catelog {
-	result := make([]types.Catelog, 0)
+	result := make([]types.Catelog, 0, len(cates))
 	for _, cate := range cates {
 		if !cate.Hide {
 			result = append(result, cate)

@@ -1,18 +1,20 @@
-FROM node:18-alpine AS frontendbuilder
-WORKDIR /app
-COPY . .
-RUN npm install -g pnpm
-RUN cd /app && cd ui && pnpm install && CI=false pnpm build && cd ..
-RUN cd /app && mkdir -p public
-RUN cp -r ui/build/* public/
+FROM node:22-alpine AS frontendbuilder
+WORKDIR /app/ui
+RUN npm install -g pnpm@10
+COPY ui/package.json ui/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile || pnpm install
+COPY ui/ ./
+RUN pnpm build
 
-FROM golang:1.23-alpine AS binarybuilder
-RUN apk --no-cache --no-progress add  git
+FROM golang:1.24-alpine AS binarybuilder
+RUN apk --no-cache --no-progress add git
 WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download
 COPY . .
-COPY --from=frontendbuilder /app/public /app/public
-RUN cd /app && ls -la && go mod tidy && go build .
-
+RUN rm -rf /app/public && mkdir -p /app/public
+COPY --from=frontendbuilder /app/ui/build/ /app/public/
+RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o nav .
 
 FROM alpine:latest
 ENV TZ="Asia/Shanghai"
@@ -20,10 +22,10 @@ RUN apk --no-cache --no-progress add \
     ca-certificates \
     tzdata && \
     cp "/usr/share/zoneinfo/$TZ" /etc/localtime && \
-    echo "$TZ" >  /etc/timezone
+    echo "$TZ" > /etc/timezone
 WORKDIR /app
-COPY --from=binarybuilder /app/nav /app/
+COPY --from=binarybuilder /app/nav /app/nav
 
 VOLUME ["/app/data"]
 EXPOSE 6412
-ENTRYPOINT [ "/app/nav" ]
+ENTRYPOINT ["/app/nav"]

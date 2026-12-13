@@ -1,53 +1,46 @@
-export function decodeAuto() {
+export type ThemeMode = "auto" | "light" | "dark";
+
+export function decodeAuto(disableTimeBased = false) {
   const d = new Date().getHours();
-  const night = d > 18 || d < 8;
-  if (typeof window == "undefined") {
-    if (night) {
-      return "auto-dark";
-    } else {
-      return "auto-light";
-    }
+  const night = !disableTimeBased && (d > 18 || d < 8);
+  if (typeof window === "undefined") {
+    return night ? "auto-dark" : "auto-light";
   }
-  if (night || window.matchMedia("(prefers-color-scheme: dark)").matches) {
+  const prefersDark =
+    window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  if (night || prefersDark) {
     return "auto-dark";
-  } else {
-    return "auto-light";
   }
+  return "auto-light";
 }
-export const decodeTheme = (t: "auto" | "light" | "dark") => {
+
+export const decodeTheme = (t: ThemeMode, disableTimeBased = false) => {
   if (t === "auto") {
-    return decodeAuto();
-  } else {
-    return t;
+    return decodeAuto(disableTimeBased);
   }
+  return t;
 };
+
 export const applyTheme = (t: string, source: string, disableLog: boolean) => {
-  if (t.includes("light")) {
-    const bodyEl = document.querySelector("body")!;
-    bodyEl.classList.toggle("dark-mode", false);
-    if (!disableLog) {
-      console.log(`[Apply Theme][${source}] ${t}`);
-    }
-  } else {
-    const bodyEl = document.querySelector("body")!;
-    bodyEl.classList.toggle("dark-mode", true);
-    if (!disableLog) {
-      console.log(`[Apply Theme][${source}] ${t}`);
-    }
+  const bodyEl = document.querySelector("body");
+  if (!bodyEl) return;
+  const isLight = t.includes("light");
+  bodyEl.classList.toggle("dark-mode", !isLight);
+  if (!disableLog) {
+    console.log(`[Apply Theme][${source}] ${t}`);
   }
 };
-export const initTheme = () => {
-  if (typeof localStorage == "undefined") {
-    return "auto";
+
+export const initTheme = (defaultTheme?: string): ThemeMode => {
+  if (typeof localStorage === "undefined") {
+    return (defaultTheme as ThemeMode) || "auto";
   }
-  // 2种情况： 1. 自动。 2.手动
-  if (!("theme" in localStorage) || localStorage.theme === "auto") {
-    return "auto";
-  } else {
-    if (localStorage.theme === "dark") {
-      return "dark";
-    } else {
-      return "light";
-    }
+  const stored = localStorage.getItem("theme");
+  if (stored === "dark" || stored === "light" || stored === "auto") {
+    return stored;
   }
+  if (defaultTheme === "dark" || defaultTheme === "light" || defaultTheme === "auto") {
+    return defaultTheme;
+  }
+  return "auto";
 };

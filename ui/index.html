@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="description" content="Van Nav - 轻量简洁的个人导航站" />
+    <link rel="manifest" href="/manifest.json" />
+    <title>Van Nav</title>
+  </head>
+  <body>
+    <script>
+      try {
+        var mode = window.localStorage.getItem("theme");
+        if (mode === "dark") {
+          document.body.classList.add("dark-mode");
+        }
+      } catch (e) {}
+    </script>
+    <noscript>You need to enable JavaScript to run this app.</noscript>
+    <div id="root"></div>
+    <script type="module" src="/src/index.tsx"></script>
+  </body>
+</html>

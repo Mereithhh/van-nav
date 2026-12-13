@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: url("../../public/bg.webp") no-repeat center center fixed;
+  background: url("/bg.webp") no-repeat center center fixed;
   background-size: cover;
 }
 

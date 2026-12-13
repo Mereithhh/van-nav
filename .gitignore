@@ -118,8 +118,10 @@ package-lock.json
 dist/
 
 public/*
+!public/.gitkeep
+.pnpm-store
 act.secret
-*.exe
+
 .dev
 *.py
 requirements.txt

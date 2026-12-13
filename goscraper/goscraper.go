@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/charset"
@@ -126,6 +127,7 @@ func (scraper *Scraper) getDocument() (*Document, error) {
 	req.Header.Add("Host", scraper.Url.Host)
 
 	client := &http.Client{
+		Timeout: 8 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
 		},
@@ -330,8 +332,6 @@ func (scraper *Scraper) parseDocument(doc *Document) error {
 		}
 
 	}
-
-	return nil
 }
 
 func avoidByte(b byte) bool {

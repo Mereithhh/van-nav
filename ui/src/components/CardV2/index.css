@@ -1,117 +1,181 @@
 .select-tag {
-    user-select: none;
+  user-select: none;
 }
+
 .card-index {
-    position: absolute;
-    right: 8px;
-    top: 8px;
+  position: absolute;
+  right: 8px;
+  top: 6px;
+  font-size: 12px;
+  color: #272e3b;
 }
+
 .card-box {
-    position: relative;
+  position: relative;
 }
-.card-index {
-    color: #272e3b;
+
+.card-box.card-compact {
+  padding: 12px 14px !important;
+}
+
+.card-box.card-compact .card-right-bottom {
+  display: none;
+}
+
+.card-box.card-compact .card-right {
+  height: auto;
+}
+
+.card-avatar-fallback {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.card-quick-actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  z-index: 2;
+}
+
+.card-box:hover .card-quick-actions {
+  opacity: 1;
+}
+
+.card-action-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: none;
+  background: rgba(39, 46, 59, 0.08);
+  color: #4e5969;
+  font-size: 12px;
+  line-height: 22px;
+  text-align: center;
+  padding: 0;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.card-action-btn:hover {
+  background: rgba(39, 46, 59, 0.18);
+  color: #1d2129;
+}
+
+.card-lan-badge {
+  font-size: 10px;
+  line-height: 16px;
+  padding: 0 5px;
+  margin-right: 5px;
+  border-radius: 3px;
+  background: #e8f3ff;
+  color: #165dff;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.network-toggle-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.network-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  border: 1px solid #e5e6eb;
+  background: #f7f8fa;
+  color: #4e5969;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.network-toggle-btn.active {
+  background: #e8f3ff;
+  border-color: #94bfff;
+  color: #165dff;
+}
+
+.custom-banner {
+  max-width: 1090px;
+  margin: 0 auto 12px;
+  padding: 0 5vw;
+  text-align: center;
+  font-size: 14px;
+  color: #4e5969;
+}
+
+.custom-footer {
+  max-width: 1090px;
+  margin: 16px auto 40px;
+  padding: 0 5vw;
+  text-align: center;
+  font-size: 13px;
+  color: #86909c;
 }
 
 body.dark-mode .card-index {
-    color: rgba(255,255,255, 0.6)
+  color: rgba(255, 255, 255, 0.6);
 }
 
-/* 精简模式样式 - 单行布局 */
-.card-content.compact-mode {
-    display: flex;
-    align-items: center;
-    min-height: auto;
-    height: auto;
-    flex-direction: row;
-    text-align: left;
+body.dark-mode .card-action-btn {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.72);
 }
 
-.card-content.compact-mode .card-left {
-    margin-right: 8px;
-    margin-bottom: 0;
-    flex-shrink: 0;
+body.dark-mode .card-action-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
 }
 
-.card-content.compact-mode .card-right {
-    flex: 1;
-    overflow: hidden;
-    height: auto;
-    display: flex;
-    align-items: center;
+body.dark-mode .card-lan-badge {
+  background: rgba(22, 93, 255, 0.24);
+  color: #6aa1ff;
 }
 
-.card-content.compact-mode .card-right-top {
-    margin-bottom: 0;
-    height: auto;
-    width: 100%;
-    justify-content: flex-start;
-    align-items: center;
+body.dark-mode .network-toggle-btn {
+  background: #1f1f1f;
+  border-color: #333;
+  color: rgba(255, 255, 255, 0.7);
 }
 
-.card-content.compact-mode .card-right-title {
-    line-height: 1.2;
-    text-align: left;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    width: 100%;
+body.dark-mode .network-toggle-btn.active {
+  background: rgba(22, 93, 255, 0.24);
+  border-color: #3c7eff;
+  color: #94bfff;
 }
 
-.card-content.compact-mode .card-right-bottom {
+body.dark-mode .custom-banner,
+body.dark-mode .custom-footer {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+@media (max-width: 700px) {
+  .card-quick-actions,
+  .card-lan-badge {
     display: none;
+  }
+  .card-avatar-fallback {
+    width: 32px;
+    height: 32px;
+    font-size: 14px;
+  }
 }
-
-.card-content.compact-mode .card-tag {
-    display: none;
-}
-
-.card-content.compact-mode .card-left > img,
-.card-content.compact-mode .card-left embed {
-    width: 24px;
-    height: 24px;
-}
-
-/* 确保card-left有相对定位以便加载指示器正确显示 */
-.card-left {
-    position: relative;
-}
-
-/* 加载指示器基础样式 */
-.card-loading-spinner {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 16px;
-    height: 16px;
-    border: 2px solid #e5e5e5;
-    border-top: 2px solid #999;
-    border-radius: 50%;
-    animation: spin 1s linear infinite;
-    z-index: 1;
-}
-
-/* 精简模式下的加载指示器调整 */
-.card-content.compact-mode .card-loading-spinner {
-    width: 12px;
-    height: 12px;
-    border-width: 1.5px;
-}
-
-/* 懒加载动画 */
-@keyframes spin {
-    0% { transform: translate(-50%, -50%) rotate(0deg); }
-    100% { transform: translate(-50%, -50%) rotate(360deg); }
-}
-
-/* 暗色模式下的加载样式 */
-body.dark-mode .card-loading-spinner {
-    border: 2px solid #404040;
-    border-top: 2px solid #888;
-}
-
-body.dark-mode .card-content.compact-mode .card-loading-spinner {
-    border-width: 1.5px;
-}
-

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"os"
 	"path"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/mereith/nav/database"
 	"github.com/mereith/nav/handler"
 	"github.com/mereith/nav/logger"
+	"github.com/mereith/nav/mcp"
 	"github.com/mereith/nav/middleware"
 
 	"github.com/gin-contrib/gzip"
@@ -41,7 +43,6 @@ func (b *binaryFileSystem) Exists(prefix string, filepath string) bool {
 		} else {
 			name = path.Join(b.root, p)
 		}
-		// 判断
 		if _, err := b.fs.Open(name); err != nil {
 			return false
 		}
@@ -49,68 +50,62 @@ func (b *binaryFileSystem) Exists(prefix string, filepath string) bool {
 	}
 	return false
 }
+
 func BinaryFileSystem(data embed.FS, root string) *binaryFileSystem {
-	fs := http.FS(data)
 	return &binaryFileSystem{
-		fs,
-		root,
+		fs:   http.FS(data),
+		root: root,
 	}
 }
 
-var port = flag.String("port", "6412", "指定监听端口")
-var addr = flag.String("addr", "0.0.0.0", "指定监听地址")
-
-func main() {
-	flag.Parse()
-	database.InitDB()
+func SetupRouter() *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.Default()
-	router.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedExtensions([]string{".png", ".jpg", ".jpeg", ".ico", ".svg"})))
-	//router.Use(gzip.Gzip(gzip.DefaultCompression))
-	// 嵌入文件夹
+	router.Use(middleware.CORSMiddleware())
+	router.Use(gzip.Gzip(
+		gzip.DefaultCompression,
+		gzip.WithExcludedExtensions([]string{".png", ".jpg", ".jpeg", ".ico", ".svg", ".webp"}),
+		gzip.WithExcludedPaths([]string{"/mcp"}),
+	))
 	router.GET("/manifest.json", handler.ManifastHanlder)
 	router.Use(Serve("/", BinaryFileSystem(fs, "public")))
+
+	// Built-in MCP Server (Streamable HTTP, protected by API Token or JWT)
+	mcpGroup := router.Group("/mcp")
+	mcpGroup.Use(middleware.JWTMiddleware())
+	{
+		mcpGroup.POST("", mcp.GinHandler)
+		mcpGroup.GET("", mcp.GinHandler)
+		mcpGroup.DELETE("", mcp.GinHandler)
+	}
+
 	api := router.Group("/api")
 	{
-		// 获取数据的路由
 		api.GET("/", handler.GetAllHandler)
-		// 获取用户信息
-
 		api.POST("/login", handler.LoginHandler)
 		api.GET("/logout", handler.LogoutHandler)
 		api.GET("/img", handler.GetLogoImgHandler)
-		
-		// 获取启用的搜索引擎（公开接口）
 		api.GET("/searchEngines", handler.GetEnabledSearchEnginesHandler)
-		
-		// 管理员用的
+
 		admin := api.Group("/admin")
 		admin.Use(middleware.JWTMiddleware())
 		{
 			admin.POST("/apiToken", handler.AddApiTokenHandler)
 			admin.DELETE("/apiToken/:id", handler.DeleteApiTokenHandler)
 			admin.GET("/all", handler.GetAdminAllDataHandler)
-
 			admin.GET("/exportTools", handler.ExportToolsHandler)
-
 			admin.POST("/importTools", handler.ImportToolsHandler)
-
 			admin.PUT("/user", handler.UpdateUserHandler)
-
 			admin.PUT("/setting", handler.UpdateSettingHandler)
-
 			admin.PUT("/siteConfig", handler.UpdateSiteConfigHandler)
-
 			admin.POST("/tool", handler.AddToolHandler)
 			admin.DELETE("/tool/:id", handler.DeleteToolHandler)
 			admin.PUT("/tool/:id", handler.UpdateToolHandler)
 			admin.PUT("/tools/sort", handler.UpdateToolsSortHandler)
-
 			admin.POST("/catelog", handler.AddCatelogHandler)
 			admin.DELETE("/catelog/:id", handler.DeleteCatelogHandler)
 			admin.PUT("/catelog/:id", handler.UpdateCatelogHandler)
-			
-			// 搜索引擎管理路由
+			admin.POST("/checkLinks", handler.CheckLinksHandler)
 			admin.GET("/searchEngine", handler.GetAllSearchEnginesHandler)
 			admin.POST("/searchEngine", handler.AddSearchEngineHandler)
 			admin.PUT("/searchEngine/:id", handler.UpdateSearchEngineHandler)
@@ -118,18 +113,44 @@ func main() {
 			admin.PUT("/searchEngines/sort", handler.UpdateSearchEngineSortHandler)
 		}
 	}
-	logger.LogInfo("应用启动成功，网址: http://localhost:%s", *port)
-	listen := fmt.Sprintf("%s:%s", *addr, *port)
-	srv := &http.Server{
-		Addr:         listen,
-		Handler:      router,
-		ReadTimeout:  3 * time.Second, // 可根据实际需要调整
-		WriteTimeout: 3 * time.Second, // 可根据实际需要调整
-		IdleTimeout:  3 * time.Second, // 建议设置为 10s 或更短
+	return router
+}
+
+var (
+	port     = flag.String("port", "6412", "指定监听端口")
+	addr     = flag.String("addr", "0.0.0.0", "指定监听地址")
+	dbPath   = flag.String("db", "./data/nav.db", "指定 SQLite 数据库路径")
+	mcpStdio = flag.Bool("mcp-stdio", false, "以 MCP stdio 模式运行（供本地 AI Agent 直连）")
+)
+
+func main() {
+	flag.Parse()
+	if err := database.InitDBWithPath(*dbPath); err != nil {
+		logger.LogError("数据库初始化失败: %v", err)
+		os.Exit(1)
 	}
 
-	err := srv.ListenAndServe()
-	if err != nil && err != http.ErrServerClosed {
+	if *mcpStdio {
+		if err := mcp.RunStdio(); err != nil {
+			fmt.Fprintf(os.Stderr, "mcp stdio error: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	router := SetupRouter()
+	listen := fmt.Sprintf("%s:%s", *addr, *port)
+	logger.LogInfo("应用启动成功，网址: http://localhost:%s (MCP: http://localhost:%s/mcp)", *port, *port)
+	srv := &http.Server{
+		Addr:              listen,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logger.LogError("应用启动失败，错误: %s", err)
 	}
 }

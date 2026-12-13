@@ -7,7 +7,7 @@ toolchain go1.23.5
 require (
 	github.com/gin-contrib/gzip v1.2.3
 	github.com/gin-gonic/gin v1.10.1
-	github.com/golang-jwt/jwt v3.2.2+incompatible
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	golang.org/x/net v0.40.0
 	modernc.org/sqlite v1.37.1
 

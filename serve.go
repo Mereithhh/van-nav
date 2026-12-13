@@ -25,23 +25,19 @@ func Serve(urlPrefix string, fs ServeFileSystem) gin.HandlerFunc {
 			c.Abort()
 		} else {
 			path := c.Request.URL.Path
-			pathHasAPI := strings.Contains(path, "/api") && !strings.Contains(path, "/api-token")
-			// pathHasAdmin := strings.Contains(path, "/admin")
-			// pathHasLogin := strings.Contains(path, "/login")
-			if pathHasAPI {
+			isBackendRoute := path == "/api" || strings.HasPrefix(path, "/api/") ||
+				path == "/mcp" || strings.HasPrefix(path, "/mcp/")
+			if isBackendRoute {
 				return
-			} else {
-				file, err := fs.Open("index.html")
-				if err != nil {
-					logger.LogError("文件不存在: %s", c.Request.URL.Path)
-					return
-				}
-				defer file.Close()
-				// 把文件返回
-				http.ServeContent(c.Writer, c.Request, "index.html", time.Now(), file)
-				c.Abort()
 			}
-
+			file, err := fs.Open("index.html")
+			if err != nil {
+				logger.LogError("文件不存在: %s", c.Request.URL.Path)
+				return
+			}
+			defer file.Close()
+			http.ServeContent(c.Writer, c.Request, "index.html", time.Now(), file)
+			c.Abort()
 		}
 	}
 }

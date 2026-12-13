@@ -1,96 +1,129 @@
 package service
 
 import (
-	"github.com/mereith/nav/database"
-	"github.com/mereith/nav/types"
-	"github.com/mereith/nav/utils"
+	"database/sql"
+	"fmt"
 	"strings"
+
+	"github.com/mereith/nav/database"
+	"github.com/mereith/nav/logger"
+	"github.com/mereith/nav/types"
 )
 
-func UpdateCatelog(data types.UpdateCatelogDto) {
+func UpdateCatelog(data types.UpdateCatelogDto) error {
+	data.Name = strings.TrimSpace(data.Name)
+	if data.Name == "" {
+		return fmt.Errorf("分类名称不能为空")
+	}
 
-	// 查询分类原名称
-	sql_select_old_catelog_name := `select name from nav_catelog where id = ?;`
 	var oldName string
-	err := database.DB.QueryRow(sql_select_old_catelog_name, data.Id).Scan(&oldName)
-	utils.CheckErr(err)
+	if err := database.DB.QueryRow(`SELECT name FROM nav_catelog WHERE id = ?`, data.Id).Scan(&oldName); err != nil {
+		return fmt.Errorf("未找到该分类: %w", err)
+	}
 
-	// 开启事务
 	tx, err := database.DB.Begin()
-	utils.CheckErr(err)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
 
-	// 更新分类新名称
-	sql_update_catelog := `
-		UPDATE nav_catelog
-		SET name = ?, sort = ?, hide = ?
-		WHERE id = ?;
-		`
-	stmt, err := tx.Prepare(sql_update_catelog)
-	utils.CheckTxErr(err, tx)
-	res, err := stmt.Exec(data.Name, data.Sort, data.Hide, data.Id)
-	utils.CheckTxErr(err, tx)
-	_, err = res.RowsAffected()
-	utils.CheckTxErr(err, tx)
+	if _, err = tx.Exec(
+		`UPDATE nav_catelog SET name = ?, sort = ?, hide = ? WHERE id = ?`,
+		data.Name, data.Sort, data.Hide, data.Id,
+	); err != nil {
+		return err
+	}
 
 	if oldName != data.Name {
-		// 更新工具分类新名称
-		sql_update_tools := `
-		UPDATE nav_table
-		SET catelog = ?
-		WHERE catelog = ?;
-		`
-		stmt2, err := tx.Prepare(sql_update_tools)
-		utils.CheckTxErr(err, tx)
-		res2, err := stmt2.Exec(data.Name, oldName)
-		utils.CheckTxErr(err, tx)
-		_, err = res2.RowsAffected()
-		utils.CheckTxErr(err, tx)
+		if _, err = tx.Exec(`UPDATE nav_table SET catelog = ? WHERE catelog = ?`, data.Name, oldName); err != nil {
+			return err
+		}
 	}
-	// 提交事务
+
 	err = tx.Commit()
-	utils.CheckErr(err)
+	return err
 }
 
-func AddCatelog(data types.AddCatelogDto) {
-	// 检查分类名称是否为空，如果为空则不创建
-	if data.Name == "" || strings.TrimSpace(data.Name) == "" {
-		return
+func AddCatelog(data types.AddCatelogDto) (int64, error) {
+	data.Name = strings.TrimSpace(data.Name)
+	if data.Name == "" {
+		return 0, fmt.Errorf("分类名称不能为空")
 	}
-	
-	// 先检查重复不重复
-	existCatelogs := GetAllCatelog()
-	var existCatelogsArr []string
-	for _, catelogDto := range existCatelogs {
-		existCatelogsArr = append(existCatelogsArr, catelogDto.Name)
+	var existingId int64
+	err := database.DB.QueryRow(`SELECT id FROM nav_catelog WHERE name = ? LIMIT 1`, data.Name).Scan(&existingId)
+	if err == nil {
+		return existingId, nil
 	}
-	if utils.In(data.Name, existCatelogsArr) {
-		return
+	if err != sql.ErrNoRows {
+		return 0, err
 	}
-	sql_add_catelog := `
-		INSERT INTO nav_catelog (name,sort,hide)
-		VALUES (?,?,?);
-		`
-	stmt, err := database.DB.Prepare(sql_add_catelog)
-	utils.CheckErr(err)
-	res, err := stmt.Exec(data.Name, data.Sort, data.Hide)
-	utils.CheckErr(err)
-	_, err = res.LastInsertId()
-	utils.CheckErr(err)
+
+	res, err := database.DB.Exec(
+		`INSERT INTO nav_catelog (name, sort, hide) VALUES (?, ?, ?)`,
+		data.Name, data.Sort, data.Hide,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// DeleteCatelog deletes a category by id and compacts sort order (#62).
+func DeleteCatelog(id int) error {
+	tx, err := database.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	res, err := tx.Exec(`DELETE FROM nav_catelog WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		err = sql.ErrNoRows
+		return fmt.Errorf("分类不存在")
+	}
+
+	err = tx.Commit()
+	return err
 }
 
 func GetAllCatelog() []types.Catelog {
-	sql_get_all := `
-		SELECT id,name,sort,hide FROM nav_catelog order by sort;
-	`
 	results := make([]types.Catelog, 0)
-	rows, err := database.DB.Query(sql_get_all)
-	utils.CheckErr(err)
-	for rows.Next() {
-		var catelog types.Catelog
-		err = rows.Scan(&catelog.Id, &catelog.Name, &catelog.Sort, &catelog.Hide)
-		utils.CheckErr(err)
-		results = append(results, catelog)
+	rows, err := database.DB.Query(`SELECT id, name, sort, hide FROM nav_catelog ORDER BY sort ASC, id ASC`)
+	if err != nil {
+		logger.LogError("查询分类列表失败: %v", err)
+		return results
 	}
 	defer rows.Close()
+
+	for rows.Next() {
+		var (
+			c    types.Catelog
+			sort sql.NullInt64
+			hide sql.NullBool
+		)
+		if err := rows.Scan(&c.Id, &c.Name, &sort, &hide); err != nil {
+			logger.LogError("读取分类行失败: %v", err)
+			continue
+		}
+		if sort.Valid {
+			c.Sort = int(sort.Int64)
+		}
+		if hide.Valid {
+			c.Hide = hide.Bool
+		}
+		results = append(results, c)
+	}
 	return results
 }

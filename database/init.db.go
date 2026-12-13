@@ -2,6 +2,7 @@ package database
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
 
 	_ "modernc.org/sqlite"
@@ -15,146 +16,99 @@ var DB *sql.DB
 func columnExists(tableName string, columnName string) bool {
 	query := `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`
 	var count int
-	err := DB.QueryRow(query, tableName, columnName).Scan(&count)
-	if err != nil {
+	if err := DB.QueryRow(query, tableName, columnName).Scan(&count); err != nil {
 		return false
 	}
 	return count > 0
 }
 
+func ensureColumn(table, column, colDef string) error {
+	if columnExists(table, column) {
+		return nil
+	}
+	_, err := DB.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s;`, table, column, colDef))
+	return err
+}
+
 func InitDB() {
-	var err error
-	utils.PathExistsOrCreate("./data")
-	// 创建数据库
-	dir := "./data"
-	dbPath := filepath.Join(dir, "nav.db")
-	// 添加连接参数
-	dbPath = dbPath + "?_journal=WAL&_timeout=5000&_busy_timeout=5000&_txlock=immediate"
-	DB, err = sql.Open("sqlite", dbPath)
-	utils.CheckErr(err)
-	// user 表
-	sql_create_table := `
-		CREATE TABLE IF NOT EXISTS nav_user (
+	if err := InitDBWithPath(filepath.Join("./data", "nav.db")); err != nil {
+		logger.LogError("数据库初始化失败: %v", err)
+		panic(err)
+	}
+}
+
+func InitDBWithPath(dbFile string) error {
+	dir := filepath.Dir(dbFile)
+	if dir != "" && dir != "." {
+		utils.PathExistsOrCreate(dir)
+	}
+
+	dsn := dbFile + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return fmt.Errorf("open sqlite: %w", err)
+	}
+	// SQLite single-writer pool prevents SQLITE_BUSY under concurrent goroutines
+	db.SetMaxOpenConns(1)
+	if err := db.Ping(); err != nil {
+		return fmt.Errorf("ping sqlite: %w", err)
+	}
+	DB = db
+
+	// Ensure WAL & busy timeout explicitly
+	_, _ = DB.Exec(`PRAGMA journal_mode=WAL;`)
+	_, _ = DB.Exec(`PRAGMA busy_timeout=5000;`)
+
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS nav_user (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			name TEXT,
 			password TEXT
-		);
-		`
-	_, err = DB.Exec(sql_create_table)
-	utils.CheckErr(err)
-	// setting 表
-	sql_create_table = `
-	CREATE TABLE IF NOT EXISTS nav_setting (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		favicon TEXT,
-		title TEXT,
-		govRecord TEXT,
-		logo192 TEXT,
-		logo512 TEXT,
-		hideAdmin BOOLEAN,
-		hideGithub BOOLEAN,
-		hideToggleJumpTarget BOOLEAN,
-		jumpTargetBlank BOOLEAN
-	);
-	`
-	_, err = DB.Exec(sql_create_table)
-	utils.CheckErr(err)
-	// 检查并添加列
-	if !columnExists("nav_setting", "logo192") {
-		DB.Exec(`ALTER TABLE nav_setting ADD COLUMN logo192 TEXT;`)
-	}
-	if !columnExists("nav_setting", "logo512") {
-		DB.Exec(`ALTER TABLE nav_setting ADD COLUMN logo512 TEXT;`)
-	}
-	if !columnExists("nav_setting", "govRecord") {
-		DB.Exec(`ALTER TABLE nav_setting ADD COLUMN govRecord TEXT;`)
-	}
-	if !columnExists("nav_setting", "jumpTargetBlank") {
-		DB.Exec(`ALTER TABLE nav_setting ADD COLUMN jumpTargetBlank BOOLEAN;`)
-	}
-	// 设置表表结构升级-20230628
-	if !columnExists("nav_setting", "hideAdmin") {
-		DB.Exec(`ALTER TABLE nav_setting ADD COLUMN hideAdmin BOOLEAN;`)
-	}
-	// 设置表表结构升级-20230627
-	if !columnExists("nav_setting", "hideGithub") {
-		DB.Exec(`ALTER TABLE nav_setting ADD COLUMN hideGithub BOOLEAN;`)
-	}
-	// 设置表表结构升级-20250624
-	if !columnExists("nav_setting", "hideToggleJumpTarget") {
-		DB.Exec(`ALTER TABLE nav_setting ADD COLUMN hideToggleJumpTarget BOOLEAN;`)
-	}
-
-	// 默认 tools 用的 表
-	sql_create_table = `
-		CREATE TABLE IF NOT EXISTS nav_table (
+		);`,
+		`CREATE TABLE IF NOT EXISTS nav_setting (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			favicon TEXT,
+			title TEXT,
+			govRecord TEXT,
+			logo192 TEXT,
+			logo512 TEXT,
+			hideAdmin BOOLEAN DEFAULT 0,
+			hideGithub BOOLEAN DEFAULT 0,
+			jumpTargetBlank BOOLEAN DEFAULT 1
+		);`,
+		`CREATE TABLE IF NOT EXISTS nav_table (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			name TEXT,
 			url TEXT,
+			internalUrl TEXT DEFAULT '',
 			logo TEXT,
 			catelog TEXT,
-			desc TEXT
-		);
-		`
-	_, err = DB.Exec(sql_create_table)
-	utils.CheckErr(err)
-
-	// tools数据表结构升级-20230327
-	if !columnExists("nav_table", "sort") {
-		DB.Exec(`ALTER TABLE nav_table ADD COLUMN sort INTEGER;`)
-	}
-
-	// tools数据表结构升级-20230627
-	if !columnExists("nav_table", "hide") {
-		DB.Exec(`ALTER TABLE nav_table ADD COLUMN hide BOOLEAN;`)
-	}
-
-	// 分类表
-	sql_create_table = `
-		CREATE TABLE IF NOT EXISTS nav_catelog (
+			desc TEXT,
+			sort INTEGER NOT NULL DEFAULT 0,
+			hide BOOLEAN NOT NULL DEFAULT 0
+		);`,
+		`CREATE TABLE IF NOT EXISTS nav_catelog (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			name TEXT
-		);
-			`
-	_, err = DB.Exec(sql_create_table)
-	utils.CheckErr(err)
-
-	// 分类表表结构升级-20230327
-	if !columnExists("nav_catelog", "sort") {
-		DB.Exec(`ALTER TABLE nav_catelog ADD COLUMN sort INTEGER NOT NULL DEFAULT 0;`)
-	}
-
-	// 分类表表结构升级-20241219-【隐藏分类】
-	if !columnExists("nav_catelog", "hide") {
-		DB.Exec(`ALTER TABLE nav_catelog ADD COLUMN hide BOOLEAN;`)
-	}
-	migration_2024_12_13() // 只涉及 nav_catelog 表，所以可以放在这里
-
-	// api token 表
-	sql_create_table = `
-		CREATE TABLE IF NOT EXISTS nav_api_token (
+			name TEXT,
+			sort INTEGER NOT NULL DEFAULT 0,
+			hide BOOLEAN NOT NULL DEFAULT 0
+		);`,
+		`CREATE TABLE IF NOT EXISTS nav_api_token (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			name TEXT,
 			value TEXT,
-			disabled INTEGER
-		);
-		`
-	_, err = DB.Exec(sql_create_table)
-	utils.CheckErr(err)
-	// img 表
-	sql_create_table = `
-		CREATE TABLE IF NOT EXISTS nav_img (
+			disabled INTEGER DEFAULT 0
+		);`,
+		`CREATE TABLE IF NOT EXISTS nav_img (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			url TEXT,
 			value TEXT
-		);
-		`
-	_, err = DB.Exec(sql_create_table)
-	utils.CheckErr(err)
-
-	// 搜索引擎表
-	sql_create_table = `
-		CREATE TABLE IF NOT EXISTS nav_search_engine (
+		);`,
+		`CREATE TABLE IF NOT EXISTS nav_meta (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL
+		);`,
+		`CREATE TABLE IF NOT EXISTS nav_search_engine (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			name TEXT NOT NULL,
 			baseUrl TEXT NOT NULL,
@@ -162,142 +116,134 @@ func InitDB() {
 			logo TEXT,
 			sort INTEGER NOT NULL DEFAULT 0,
 			enabled BOOLEAN NOT NULL DEFAULT 1
-		);
-		`
-	_, err = DB.Exec(sql_create_table)
-	utils.CheckErr(err)
-
-	// 网站配置表
-	sql_create_table = `
-		CREATE TABLE IF NOT EXISTS nav_site_config (
+		);`,
+		`CREATE TABLE IF NOT EXISTS nav_site_config (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			noImageMode BOOLEAN NOT NULL DEFAULT 0,
 			compactMode BOOLEAN NOT NULL DEFAULT 0
-		);
-		`
-	_, err = DB.Exec(sql_create_table)
-	utils.CheckErr(err)
-	
-	// 网站配置表结构升级 - 添加compactMode列
-	if !columnExists("nav_site_config", "compactMode") {
-		DB.Exec(`ALTER TABLE nav_site_config ADD COLUMN compactMode BOOLEAN NOT NULL DEFAULT 0;`)
+		);`,
 	}
-	
-	// 如果不存在，就初始化默认搜索引擎
-	sql_get_search_engine := `
-		SELECT COUNT(*) FROM nav_search_engine;
-		`
-	var searchEngineCount int
-	err = DB.QueryRow(sql_get_search_engine).Scan(&searchEngineCount)
-	utils.CheckErr(err)
-	if searchEngineCount == 0 {
-		// 初始化默认搜索引擎
-		defaultEngines := []struct {
-			name       string
-			baseUrl    string
-			queryParam string
-			logo       string
-			sort       int
+
+	for _, s := range stmts {
+		if _, err := DB.Exec(s); err != nil {
+			return fmt.Errorf("create table: %w", err)
+		}
+	}
+
+	// Idempotent schema upgrades for existing nav.db databases
+	migrations := [][3]string{
+		{"nav_setting", "logo192", "TEXT DEFAULT 'logo192.png'"},
+		{"nav_setting", "logo512", "TEXT DEFAULT 'logo512.png'"},
+		{"nav_setting", "govRecord", "TEXT DEFAULT ''"},
+		{"nav_setting", "jumpTargetBlank", "BOOLEAN DEFAULT 1"},
+		{"nav_setting", "hideAdmin", "BOOLEAN DEFAULT 0"},
+		{"nav_setting", "hideGithub", "BOOLEAN DEFAULT 0"},
+		{"nav_setting", "hideToggleJumpTarget", "BOOLEAN DEFAULT 0"},
+		{"nav_setting", "hideThemeSwitch", "BOOLEAN DEFAULT 0"},
+		{"nav_setting", "disableTimeBasedTheme", "BOOLEAN DEFAULT 0"},
+		{"nav_setting", "defaultTheme", "TEXT DEFAULT 'light'"},
+		{"nav_setting", "enableSearchEngine", "BOOLEAN DEFAULT 1"},
+		{"nav_setting", "privateMode", "BOOLEAN DEFAULT 0"},
+		{"nav_setting", "customCSS", "TEXT DEFAULT ''"},
+		{"nav_setting", "customHeader", "TEXT DEFAULT ''"},
+		{"nav_setting", "customFooter", "TEXT DEFAULT ''"},
+		{"nav_setting", "faviconFallback", "TEXT DEFAULT 'letter'"},
+		{"nav_table", "sort", "INTEGER DEFAULT 0"},
+		{"nav_table", "hide", "BOOLEAN DEFAULT 0"},
+		{"nav_table", "internalUrl", "TEXT DEFAULT ''"},
+		{"nav_catelog", "sort", "INTEGER NOT NULL DEFAULT 0"},
+		{"nav_catelog", "hide", "BOOLEAN DEFAULT 0"},
+		{"nav_site_config", "compactMode", "BOOLEAN NOT NULL DEFAULT 0"},
+	}
+	for _, m := range migrations {
+		if err := ensureColumn(m[0], m[1], m[2]); err != nil {
+			return fmt.Errorf("ensure column %s.%s: %w", m[0], m[1], err)
+		}
+	}
+
+	if err := runIdempotentMigrations(); err != nil {
+		return err
+	}
+
+	// Seed default admin user if empty
+	var userCount int
+	if err := DB.QueryRow(`SELECT COUNT(*) FROM nav_user`).Scan(&userCount); err != nil {
+		return err
+	}
+	if userCount == 0 {
+		if _, err := DB.Exec(`INSERT INTO nav_user (id, name, password) VALUES (?, ?, ?)`, utils.GenerateId(), "admin", "admin"); err != nil {
+			return err
+		}
+	}
+
+	// Seed default setting if empty
+	var settingCount int
+	if err := DB.QueryRow(`SELECT COUNT(*) FROM nav_setting`).Scan(&settingCount); err != nil {
+		return err
+	}
+	if settingCount == 0 {
+		if _, err := DB.Exec(`
+			INSERT INTO nav_setting (
+				favicon, title, govRecord, logo192, logo512,
+				hideAdmin, hideGithub, jumpTargetBlank,
+				hideThemeSwitch, disableTimeBasedTheme, defaultTheme,
+				enableSearchEngine, privateMode, customCSS, customHeader, customFooter, faviconFallback
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			"favicon.ico", "Van Nav", "", "logo192.png", "logo512.png",
+			false, false, true,
+			false, false, "light",
+			true, false, "", "", "", "letter",
+		); err != nil {
+			return err
+		}
+	}
+
+	// Seed default search engines if empty
+	var engineCount int
+	if err := DB.QueryRow(`SELECT COUNT(*) FROM nav_search_engine`).Scan(&engineCount); err != nil {
+		return err
+	}
+	if engineCount == 0 {
+		defaults := []struct {
+			name, baseUrl, queryParam, logo string
+			sort                            int
 		}{
 			{"百度", "https://www.baidu.com/s", "wd", "baidu.ico", 1},
 			{"Bing", "https://cn.bing.com/search", "q", "bing.ico", 2},
 			{"Google", "https://www.google.com/search", "q", "google.ico", 3},
 		}
-		
-		sql_add_search_engine := `
-			INSERT INTO nav_search_engine (name, baseUrl, queryParam, logo, sort, enabled)
-			VALUES (?, ?, ?, ?, ?, ?);
-			`
-		stmt, err := DB.Prepare(sql_add_search_engine)
-		utils.CheckErr(err)
-		defer stmt.Close()
-		
-		for _, engine := range defaultEngines {
-			_, err = stmt.Exec(engine.name, engine.baseUrl, engine.queryParam, engine.logo, engine.sort, true)
-			utils.CheckErr(err)
+		for _, e := range defaults {
+			if _, err := DB.Exec(
+				`INSERT INTO nav_search_engine (name, baseUrl, queryParam, logo, sort, enabled) VALUES (?, ?, ?, ?, ?, 1)`,
+				e.name, e.baseUrl, e.queryParam, e.logo, e.sort,
+			); err != nil {
+				return err
+			}
 		}
-		logger.LogInfo("默认搜索引擎初始化成功")
 	}
-	
-	// 如果不存在，就初始化用户
-	sql_get_user := `
-		SELECT * FROM nav_user;
-		`
-	rows, err := DB.Query(sql_get_user)
-	utils.CheckErr(err)
-	if !rows.Next() {
-		sql_add_user := `
-			INSERT INTO nav_user (id, name, password)
-			VALUES (?, ?, ?);
-			`
-		stmt, err := DB.Prepare(sql_add_user)
-		utils.CheckErr(err)
-		res, err := stmt.Exec(utils.GenerateId(), "admin", "admin")
-		utils.CheckErr(err)
-		_, err = res.LastInsertId()
-		utils.CheckErr(err)
-	}
-	rows.Close()
-	// 如果不存在设置，就初始化
-	sql_get_setting := `
-		SELECT * FROM nav_setting;
-		`
-	rows, err = DB.Query(sql_get_setting)
-	utils.CheckErr(err)
-	if !rows.Next() {
-		sql_add_setting := `
-			INSERT INTO nav_setting (favicon, title, govRecord, logo192, logo512, hideAdmin, hideGithub, hideToggleJumpTarget, jumpTargetBlank)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
-			`
-		stmt, err := DB.Prepare(sql_add_setting)
-		utils.CheckErr(err)
-		res, err := stmt.Exec("favicon.ico", "Van Nav", "", "logo192.png", "logo512.png", false, false, false, true)
-		utils.CheckErr(err)
-		_, err = res.LastInsertId()
-		utils.CheckErr(err)
-	}
-	rows.Close()
 
-	// 如果不存在网站配置，就初始化
-	sql_get_site_config := `
-		SELECT * FROM nav_site_config;
-		`
-	rows, err = DB.Query(sql_get_site_config)
-	utils.CheckErr(err)
-	if !rows.Next() {
-		sql_add_site_config := `
-			INSERT INTO nav_site_config (noImageMode, compactMode)
-			VALUES (?, ?);
-			`
-		stmt, err := DB.Prepare(sql_add_site_config)
-		utils.CheckErr(err)
-		res, err := stmt.Exec(false, false)
-		utils.CheckErr(err)
-		_, err = res.LastInsertId()
-		utils.CheckErr(err)
+	// Seed default site config if empty
+	var siteCfgCount int
+	if err := DB.QueryRow(`SELECT COUNT(*) FROM nav_site_config`).Scan(&siteCfgCount); err != nil {
+		return err
 	}
-	rows.Close()
-	logger.LogInfo("数据库初始化成功💗")
+	if siteCfgCount == 0 {
+		if _, err := DB.Exec(`INSERT INTO nav_site_config (noImageMode, compactMode) VALUES (0, 0)`); err != nil {
+			return err
+		}
+	}
 
-	// 清理空分类记录 - 删除名称为空或只包含空白字符的分类
-	cleanupEmptyCategories()
-}
+	// Clean up any blank category rows
+	_, _ = DB.Exec(`DELETE FROM nav_catelog WHERE name IS NULL OR TRIM(name) = ''`)
 
-// cleanupEmptyCategories 清理空分类记录
-func cleanupEmptyCategories() {
-	// 删除名称为空或只包含空白字符的分类记录
-	sql_cleanup := `
-		DELETE FROM nav_catelog 
-		WHERE name IS NULL OR name = '' OR TRIM(name) = '';
-	`
-	result, err := DB.Exec(sql_cleanup)
+	// Persist JWT secret in nav_meta so logins survive restarts
+	secret, err := GetOrCreateMeta("jwt_secret", utils.RandomJWTKey)
 	if err != nil {
-		logger.LogInfo("清理空分类记录时出错: %v", err)
-		return
+		return err
 	}
-	
-	rowsAffected, err := result.RowsAffected()
-	if err == nil && rowsAffected > 0 {
-		logger.LogInfo("已清理 %d 条空分类记录", rowsAffected)
-	}
+	utils.SetJWTSecret(secret)
+	utils.SetApiTokenChecker(HasApiToken)
+
+	logger.LogInfo("数据库初始化成功💗")
+	return nil
 }
