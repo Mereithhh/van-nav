@@ -24,8 +24,8 @@ jobs:
       - name: Build public files
         run: |
           npm install -g pnpm@10
-          rm -rf ./public
           mkdir -p public
+          find ./public -mindepth 1 ! -name '.gitkeep' -delete
           cd ui && pnpm install && pnpm build && cd ..
           cp -r ui/build/* public/
           ls -la public
