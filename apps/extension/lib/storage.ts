@@ -45,7 +45,7 @@ export const DEFAULT_EXTENSION_CONFIG: ExtensionConfig = {
   conflictPolicy: 'newest_wins',
   syncRootFolderName: 'VanNav',
   syncIntervalMinutes: 15,
-  themePreset: 'studio',
+  themePreset: 'classic',
   themeMode: 'system',
 };
 

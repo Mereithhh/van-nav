@@ -2,7 +2,7 @@ import type { ResolvedTheme, ThemeMode } from '@van-nav/contracts';
 import { normalizePresetId } from './presets.ts';
 
 const THEME_STORAGE_KEY = 'vn_theme_mode';
-const PRESET_STORAGE_KEY = 'vn_theme_preset';
+const PRESET_OVERRIDE_KEY = 'vn_theme_preset_override';
 
 export function resolveTheme(mode: ThemeMode): ResolvedTheme {
   if (mode === 'light' || mode === 'dark') return mode;
@@ -30,19 +30,39 @@ export function saveThemeMode(mode: ThemeMode) {
   }
 }
 
-export function getSavedPreset(fallback = 'studio'): string {
+/**
+ * Returns user's explicit local theme override if set; otherwise uses server site default.
+ * Keeping site default authoritative guarantees direct "/" entry and "/admin -> /" return always match.
+ */
+export function getSavedPreset(siteDefault = 'classic'): string {
   try {
-    const v = window.localStorage.getItem(PRESET_STORAGE_KEY);
-    if (v) return normalizePresetId(v);
+    const override = window.localStorage.getItem(PRESET_OVERRIDE_KEY);
+    if (override) return normalizePresetId(override);
   } catch {
     // ignore
   }
-  return normalizePresetId(fallback);
+  return normalizePresetId(siteDefault);
+}
+
+export function hasLocalPresetOverride(): boolean {
+  try {
+    return Boolean(window.localStorage.getItem(PRESET_OVERRIDE_KEY));
+  } catch {
+    return false;
+  }
 }
 
 export function savePreset(preset: string) {
   try {
-    window.localStorage.setItem(PRESET_STORAGE_KEY, normalizePresetId(preset));
+    window.localStorage.setItem(PRESET_OVERRIDE_KEY, normalizePresetId(preset));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearPresetOverride() {
+  try {
+    window.localStorage.removeItem(PRESET_OVERRIDE_KEY);
   } catch {
     // ignore
   }

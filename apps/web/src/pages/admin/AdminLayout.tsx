@@ -16,7 +16,7 @@ import {
 import type { AdminAllPayload, ThemeMode } from '@van-nav/contracts';
 import { Button, cn } from '@van-nav/ui';
 import { api, isAuthenticated, setAuthToken, setCachedAdminPath } from '../../lib/api.ts';
-import { applyThemeAttributes, getSavedPreset, getSavedThemeMode, savePreset, saveThemeMode } from '../../lib/theme.ts';
+import { applyThemeAttributes, getSavedPreset, getSavedThemeMode, saveThemeMode } from '../../lib/theme.ts';
 import { useToast } from '../../lib/toast.tsx';
 
 interface AdminContextValue {
@@ -59,8 +59,7 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
         setCachedAdminPath(res.setting.adminPath);
       }
       const mode = getSavedThemeMode(res.setting?.defaultTheme || 'system');
-      const preset = res.setting?.themePreset || getSavedPreset('studio');
-      savePreset(preset);
+      const preset = getSavedPreset(res.setting?.themePreset || 'classic');
       setResolvedDark(applyThemeAttributes(mode, preset) === 'dark');
     } catch (err) {
       toast.error((err as Error).message || '加载后台数据失败，请重新登录');
@@ -81,7 +80,7 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
   const toggleTheme = () => {
     const next: ThemeMode = resolvedDark ? 'light' : 'dark';
     saveThemeMode(next);
-    const preset = data?.setting?.themePreset || getSavedPreset('studio');
+    const preset = getSavedPreset(data?.setting?.themePreset || 'classic');
     setResolvedDark(applyThemeAttributes(next, preset) === 'dark');
   };
 

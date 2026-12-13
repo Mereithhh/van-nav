@@ -4,6 +4,7 @@
   "name": "Spatial Glass",
   "tagline": "通透磨砂 · 空间层次",
   "description": "受 macOS 与 Arc 浏览器启发的半透明空间主题：柔和环境渐变画布、毛玻璃卡片与靛蓝光晕，兼具轻盈感与可读性。",
+  "layout": "topnav",
   "files": {
     "design": "DESIGN.md",
     "tokens": "tokens.css"

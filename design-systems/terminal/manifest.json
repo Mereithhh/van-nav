@@ -3,7 +3,8 @@
   "id": "terminal",
   "name": "Mission Terminal",
   "tagline": "高密度极客 · 荧光翠绿",
-  "description": "面向开发者与自托管控制台的高信息密度主题：锐利几何圆角、等宽字体数字标签、高对比黑曜石底色与翠绿信号色。",
+  "description": "面向开发者与自托管控制台的高信息密度主题：左侧树导航、锐利几何圆角、等宽字体数字标签与翠绿信号色。",
+  "layout": "sidebar",
   "files": {
     "design": "DESIGN.md",
     "tokens": "tokens.css"

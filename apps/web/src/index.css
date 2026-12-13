@@ -14,6 +14,11 @@ body {
   background-attachment: fixed;
 }
 
+/* Classic theme subtle card float lift on hover */
+[data-preset="classic"] [data-testid="tool-card"]:hover {
+  transform: translateY(-3px);
+}
+
 .vn-display {
   font-family: var(--vn-font-display);
 }

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "van-nav-design-system/v1",
+  "id": "classic",
+  "name": "经典主题 (Classic)",
+  "tagline": "顶部横栏 · 纯净轻盈（默认）",
+  "description": "忠实还原 Van Nav 经典的居中搜索框 + 顶部横向分类标签栏 + 轻盈浮动卡片布局，同时原生兼容多级子分类、多标签、短链与暗色模式。",
+  "layout": "topnav",
+  "files": {
+    "design": "DESIGN.md",
+    "tokens": "tokens.css"
+  },
+  "preview": {
+    "lightBg": "#ffffff",
+    "lightAccent": "#272e3b",
+    "darkBg": "#121417",
+    "darkAccent": "#e5e7eb"
+  }
+}

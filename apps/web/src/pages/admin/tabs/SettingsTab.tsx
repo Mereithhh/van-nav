@@ -12,7 +12,7 @@ import {
 import { Button, Field, Input, Select, Switch, Textarea, cn } from '@van-nav/ui';
 import { api, setCachedAdminPath } from '../../../lib/api.ts';
 import { DESIGN_PRESETS } from '../../../lib/presets.ts';
-import { applyThemeAttributes, getSavedThemeMode, savePreset } from '../../../lib/theme.ts';
+import { applyThemeAttributes, clearPresetOverride, getSavedThemeMode } from '../../../lib/theme.ts';
 import { useToast } from '../../../lib/toast.tsx';
 import { useAdminData } from '../AdminLayout.tsx';
 
@@ -46,7 +46,6 @@ export function SettingsTab() {
 
   const previewPreset = (presetId: string) => {
     updateField('themePreset', presetId);
-    savePreset(presetId);
     applyThemeAttributes(getSavedThemeMode(setting.defaultTheme), presetId);
   };
 
@@ -57,6 +56,9 @@ export function SettingsTab() {
       setSaving(true);
       await api.updateSetting(setting);
       await api.updateSiteConfig(siteConfig);
+      // Clear local preview override so the newly saved site default applies consistently on Home & Admin
+      clearPresetOverride();
+      applyThemeAttributes(getSavedThemeMode(setting.defaultTheme), setting.themePreset);
       toast.success('站点外观与系统设置已保存');
 
       const nextAdminPath = setting.adminPath?.trim() || '/admin';
@@ -114,15 +116,15 @@ export function SettingsTab() {
       </div>
 
       <form id="settings-main-form" onSubmit={handleSaveAll} className="space-y-6">
-        {/* 1. Design System Presets */}
+        {/* 1. Theme System Presets */}
         <section className="vn-surface p-5 space-y-4">
           <div>
-            <h3 className="text-sm font-semibold">设计语言主题预设（Design System）</h3>
+            <h3 className="text-sm font-semibold">主题系统（默认：经典主题 Classic）</h3>
             <p className="text-xs text-[var(--vn-fg-muted)]">
-              基于语义化 Token 体系，点击卡片即可实时预览，前后台深浅色完全统一
+              切换主题可同时变更页面布局（顶部横栏 / 左侧目录树）与配色风格；保存后前后台与全站访客立即生效
             </p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
             {DESIGN_PRESETS.map((p) => {
               const active = setting.themePreset === p.id;
               return (
@@ -139,10 +141,15 @@ export function SettingsTab() {
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold">{p.name}</span>
-                    {active && <Check className="h-4 w-4 text-[var(--vn-accent)]" />}
+                    <span className="text-sm font-semibold truncate">{p.name}</span>
+                    {active && <Check className="h-4 w-4 text-[var(--vn-accent)] shrink-0" />}
                   </div>
-                  <div className="text-xs text-[var(--vn-fg-muted)]">{p.tagline}</div>
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <span className="px-1.5 py-0.5 rounded bg-[var(--vn-bg-subtle)] text-[var(--vn-fg-muted)]">
+                      {p.layout === 'topnav' ? '顶部横栏' : '左侧目录树'}
+                    </span>
+                    <span className="text-[var(--vn-fg-subtle)] truncate">{p.tagline}</span>
+                  </div>
                   <div className="flex items-center gap-1.5 pt-1">
                     {[p.preview.lightBg, p.preview.lightAccent, p.preview.darkBg, p.preview.darkAccent].map(
                       (sw, idx) => (

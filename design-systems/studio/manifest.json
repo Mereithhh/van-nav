@@ -3,7 +3,8 @@
   "id": "studio",
   "name": "Studio Precision",
   "tagline": "极简瑞士网格 · 冷静克制",
-  "description": "受 Linear 与现代瑞士排版启发的默认主题：1px 精细描边、高对比中性层级、清晰钴蓝强调色，适合长期高频导航使用。",
+  "description": "受 Linear 与现代瑞士排版启发的工作台主题：左侧多级分类树、1px 精细描边与高对比中性层级，适合书签量大的用户。",
+  "layout": "sidebar",
   "files": {
     "design": "DESIGN.md",
     "tokens": "tokens.css"

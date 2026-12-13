@@ -77,9 +77,14 @@ test.describe('Van Nav v3 UI E2E', () => {
     await expect(page.getByTestId('tool-card')).toHaveCount(1);
   });
 
-  test('[P1] switches Design System presets and persists PC grid columns setting', async ({
+  test('[P1] defaults to Classic topnav theme, switches themes cleanly, and persists PC grid columns setting', async ({
     page,
   }) => {
+    // Default homepage uses Classic theme (topnav layout)
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-preset', 'classic');
+    await expect(page.locator('[data-layout="topnav"]')).toBeVisible();
+
     await page.goto('/login');
     await page.getByTestId('login-username').fill('admin');
     await page.getByTestId('login-password').fill('admin');
@@ -95,5 +100,6 @@ test.describe('Van Nav v3 UI E2E', () => {
 
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('data-preset', 'terminal');
+    await expect(page.locator('[data-layout="sidebar"]')).toBeVisible();
   });
 });

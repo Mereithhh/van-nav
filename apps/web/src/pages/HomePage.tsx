@@ -10,6 +10,7 @@ import {
   Moon,
   Network,
   Palette,
+  RotateCcw,
   Search,
   Settings,
   SquareArrowOutUpRight,
@@ -28,12 +29,14 @@ import {
 } from '@van-nav/contracts';
 import { Badge, Button, cn } from '@van-nav/ui';
 import { api, getCachedAdminPath, isAuthenticated, setCachedAdminPath } from '../lib/api.ts';
-import { DESIGN_PRESETS } from '../lib/presets.ts';
+import { DESIGN_PRESETS, getPresetManifest } from '../lib/presets.ts';
 import { matchTool } from '../lib/search.ts';
 import {
   applyThemeAttributes,
+  clearPresetOverride,
   getSavedPreset,
   getSavedThemeMode,
+  hasLocalPresetOverride,
   savePreset,
   saveThemeMode,
 } from '../lib/theme.ts';
@@ -42,7 +45,7 @@ import { EmbedViewerModal } from '../components/EmbedViewerModal.tsx';
 import { ToolCard } from '../components/ToolCard.tsx';
 import { ToolFormModal } from '../components/ToolFormModal.tsx';
 
-function getGridClass(columns: number, compact: boolean): string {
+function getGridClass(columns: number, compact: boolean, isTopNav: boolean): string {
   switch (columns) {
     case 3:
       return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
@@ -53,10 +56,26 @@ function getGridClass(columns: number, compact: boolean): string {
     case 6:
       return 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6';
     default:
+      if (isTopNav) {
+        return compact
+          ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
+          : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
+      }
       return compact
         ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
         : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
   }
+}
+
+/** Finds ancestor chain [root, ..., target] for a category ID inside a nested tree. */
+function findNodePath(nodes: CatelogTreeNode[], targetId: number | null): CatelogTreeNode[] {
+  if (targetId == null) return [];
+  for (const n of nodes) {
+    if (n.id === targetId) return [n];
+    const sub = findNodePath(n.children, targetId);
+    if (sub.length > 0) return [n, ...sub];
+  }
+  return [];
 }
 
 export function HomePage() {
@@ -81,9 +100,11 @@ export function HomePage() {
     return null;
   });
   const [defaultCatApplied, setDefaultCatApplied] = useState(false);
+
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => getSavedThemeMode('system'));
   const [resolvedDark, setResolvedDark] = useState(false);
-  const [preset, setPreset] = useState<string>(() => getSavedPreset('studio'));
+  const [preset, setPreset] = useState<string>(() => getSavedPreset('classic'));
+  const [localOverride, setLocalOverride] = useState<boolean>(() => hasLocalPresetOverride());
 
   const [embedTarget, setEmbedTarget] = useState<{ tool: Tool; url: string } | null>(null);
   const [editingTool, setEditingTool] = useState<Tool | null>(null);
@@ -108,16 +129,17 @@ export function HomePage() {
         setDefaultCatApplied(true);
       }
       const nextTheme = getSavedThemeMode(data.setting?.defaultTheme || 'system');
-      const nextPreset = getSavedPreset(data.setting?.themePreset || 'studio');
+      const nextPreset = getSavedPreset(data.setting?.themePreset || 'classic');
       setThemeMode(nextTheme);
       setPreset(nextPreset);
+      setLocalOverride(hasLocalPresetOverride());
       setResolvedDark(applyThemeAttributes(nextTheme, nextPreset) === 'dark');
     } catch (err) {
       toast.error((err as Error).message || '加载导航数据失败');
     } finally {
       setLoading(false);
     }
-  }, [navigate, toast]);
+  }, [defaultCatApplied, navigate, toast]);
 
   useEffect(() => {
     loadAll();
@@ -160,6 +182,11 @@ export function HomePage() {
     return map;
   }, [catTree]);
 
+  const selectedPath = useMemo(
+    () => findNodePath(catTree, selectedCatId),
+    [catTree, selectedCatId],
+  );
+
   const filteredTools = useMemo(() => {
     const all = payload?.tools ?? [];
     const descKeys =
@@ -186,7 +213,25 @@ export function HomePage() {
     [payload?.tools],
   );
 
-  // Keyboard shortcuts: instant type-to-search, Cmd/Ctrl+K, Enter to open first result, Cmd/Ctrl+1..9
+  const setting = payload?.setting;
+  const siteConfig = payload?.siteConfig;
+  const activeManifest = getPresetManifest(preset);
+  const isTopNav = activeManifest.layout === 'topnav';
+  const effectiveJumpBlank = jumpBlankOverride ?? (setting?.jumpTargetBlank !== false);
+  const effectiveIconMode = siteConfig?.noImageMode ? 'none' : setting?.iconMode || 'cached';
+  const compact = Boolean(siteConfig?.compactMode);
+  const loggedIn = Boolean(payload?.isLogin || isAuthenticated());
+  const adminHref = setting?.adminPath || getCachedAdminPath();
+  const containerWidthClass =
+    setting?.layoutWidth === 'full'
+      ? 'max-w-none'
+      : setting?.layoutWidth === 'wide'
+        ? 'max-w-[1720px]'
+        : isTopNav
+          ? 'max-w-[1200px]'
+          : 'max-w-[1440px]';
+
+  // Keyboard shortcuts: instant type-to-search, Cmd/Ctrl+K, Cmd/Ctrl+1..9
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (editingTool || embedTarget) return;
@@ -242,7 +287,17 @@ export function HomePage() {
   const selectPreset = (nextPreset: string) => {
     setPreset(nextPreset);
     savePreset(nextPreset);
+    setLocalOverride(true);
     setResolvedDark(applyThemeAttributes(themeMode, nextPreset) === 'dark');
+    setPresetPopoverOpen(false);
+  };
+
+  const resetPresetToSiteDefault = () => {
+    clearPresetOverride();
+    const siteDefault = setting?.themePreset || 'classic';
+    setPreset(siteDefault);
+    setLocalOverride(false);
+    setResolvedDark(applyThemeAttributes(themeMode, siteDefault) === 'dark');
     setPresetPopoverOpen(false);
   };
 
@@ -251,6 +306,13 @@ export function HomePage() {
     setNetworkMode(next);
     window.localStorage.setItem('vn_network_mode', next);
     toast.info(next === 'internal' ? '已切换至内网地址模式' : '已切换至外网地址模式');
+  };
+
+  const toggleJumpBlank = () => {
+    const next = !effectiveJumpBlank;
+    setJumpBlankOverride(next);
+    window.localStorage.setItem('vn_jump_blank', String(next));
+    toast.info(next ? '已切换为新标签页打开' : '已切换为当前页直接跳转');
   };
 
   const handleCopy = async (text: string, label: string) => {
@@ -278,28 +340,7 @@ export function HomePage() {
     }
   };
 
-  const setting = payload?.setting;
-  const siteConfig = payload?.siteConfig;
-  const effectiveJumpBlank = jumpBlankOverride ?? (setting?.jumpTargetBlank !== false);
-  const effectiveIconMode = siteConfig?.noImageMode ? 'none' : setting?.iconMode || 'cached';
-  const compact = Boolean(siteConfig?.compactMode);
-  const loggedIn = Boolean(payload?.isLogin || isAuthenticated());
-  const adminHref = setting?.adminPath || getCachedAdminPath();
-  const containerWidthClass =
-    setting?.layoutWidth === 'full'
-      ? 'max-w-none'
-      : setting?.layoutWidth === 'wide'
-        ? 'max-w-[1720px]'
-        : 'max-w-[1440px]';
-
-  const toggleJumpBlank = () => {
-    const next = !effectiveJumpBlank;
-    setJumpBlankOverride(next);
-    window.localStorage.setItem('vn_jump_blank', String(next));
-    toast.info(next ? '已切换为新标签页打开' : '已切换为当前页直接跳转');
-  };
-
-  const renderCategoryItem = (node: CatelogTreeNode) => {
+  const renderSidebarCategoryItem = (node: CatelogTreeNode) => {
     const active = selectedCatId === node.id;
     return (
       <div key={node.id} className="space-y-0.5">
@@ -321,325 +362,456 @@ export function HomePage() {
           <span className="vn-mono text-[11px] opacity-70 shrink-0">{node.toolCount}</span>
         </button>
         {node.children.length > 0 && (
-          <div className="space-y-0.5">{node.children.map(renderCategoryItem)}</div>
+          <div className="space-y-0.5">{node.children.map(renderSidebarCategoryItem)}</div>
         )}
       </div>
     );
   };
 
-  return (
-    <div className="min-h-screen flex flex-col">
-      {/* Top navigation & command search bar */}
-      <header className="sticky top-0 z-30 border-b border-[var(--vn-border)] bg-[var(--vn-surface)]/85 backdrop-blur-md">
-        <div className={cn(containerWidthClass, 'mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4')}>
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="h-8 w-8 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] flex items-center justify-center shadow-[var(--vn-shadow-sm)]">
-              <Compass className="h-4 w-4" />
-            </div>
-            <span className="vn-display font-semibold text-base tracking-tight text-[var(--vn-fg)] hidden sm:inline">
-              {setting?.title || 'Van Nav'}
-            </span>
-          </div>
-
-          {/* Search box */}
-          <div className="relative flex-1 max-w-xl">
-            <Search className="h-4 w-4 text-[var(--vn-fg-subtle)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              type="search"
-              data-testid="home-search-input"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={handleSearchEnter}
-              placeholder="搜索书签、拼音首字母、标签、短链… (⌘K)"
-              className="w-full h-10 pl-9 pr-16 text-sm bg-[var(--vn-bg-subtle)] text-[var(--vn-fg)] placeholder:text-[var(--vn-fg-subtle)] border border-[var(--vn-border)] rounded-[var(--vn-radius-pill)] vn-focus-ring transition-all"
-            />
-            {query ? (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                aria-label="清空搜索"
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--vn-fg-subtle)] hover:text-[var(--vn-fg)] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            ) : (
-              <kbd className="vn-mono hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] rounded border border-[var(--vn-border)] bg-[var(--vn-surface)] text-[var(--vn-fg-subtle)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                ⌘K
-              </kbd>
-            )}
-          </div>
-
-          {/* Right toolbar */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {hasInternalUrls && (
-              <Button
-                size="sm"
-                variant={networkMode === 'internal' ? 'primary' : 'outline'}
-                onClick={toggleNetworkMode}
-                title="切换外网/内网访问地址"
-              >
-                {networkMode === 'internal' ? (
-                  <Network className="h-3.5 w-3.5" />
-                ) : (
-                  <Globe className="h-3.5 w-3.5" />
-                )}
-                <span className="hidden md:inline">
-                  {networkMode === 'internal' ? '内网' : '外网'}
-                </span>
-              </Button>
-            )}
-
-            {!setting?.hideToggleJumpTarget && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={toggleJumpBlank}
-                title={effectiveJumpBlank ? '当前：新标签页打开（点击切换当前页跳转）' : '当前：当前页跳转（点击切换新标签页打开）'}
-                data-testid="toggle-jump-target-btn"
-              >
-                {effectiveJumpBlank ? (
-                  <SquareArrowOutUpRight className="h-3.5 w-3.5" />
-                ) : (
-                  <ExternalLink className="h-3.5 w-3.5" />
-                )}
-                <span className="hidden xl:inline">{effectiveJumpBlank ? '新标签' : '当前页'}</span>
-              </Button>
-            )}
-
-            {/* Theme preset quick switcher */}
-            <div className="relative">
-              <Button
-                size="icon"
-                variant="ghost"
-                title="切换设计风格"
-                aria-label="切换设计风格"
-                onClick={() => setPresetPopoverOpen((o) => !o)}
-              >
-                <Palette className="h-4 w-4" />
-              </Button>
-              {presetPopoverOpen && (
-                <div className="absolute right-0 mt-2 w-56 p-2 vn-surface bg-[var(--vn-surface-elevated)] shadow-[var(--vn-shadow-lg)] z-40 space-y-1">
-                  <div className="px-2 py-1 text-[11px] font-medium text-[var(--vn-fg-subtle)]">
-                    设计语言预设
-                  </div>
-                  {DESIGN_PRESETS.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => selectPreset(p.id)}
-                      className={cn(
-                        'w-full flex items-center justify-between px-2.5 py-2 text-left rounded-[var(--vn-radius-sm)] text-xs cursor-pointer transition-colors',
-                        preset === p.id
-                          ? 'bg-[var(--vn-accent-soft)] text-[var(--vn-accent)] font-medium'
-                          : 'text-[var(--vn-fg)] hover:bg-[var(--vn-bg-subtle)]',
-                      )}
-                    >
-                      <div>
-                        <div>{p.name}</div>
-                        <div className="text-[10px] text-[var(--vn-fg-subtle)]">{p.tagline}</div>
-                      </div>
-                      <span
-                        className="h-3.5 w-3.5 rounded-full border border-[var(--vn-border-strong)] shrink-0"
-                        style={{
-                          backgroundColor: resolvedDark
-                            ? p.preview.darkAccent
-                            : p.preview.lightAccent,
-                        }}
-                      />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {!setting?.hideThemeSwitch && (
-              <Button
-                size="icon"
-                variant="ghost"
-                onClick={toggleDark}
-                title={resolvedDark ? '切换浅色模式' : '切换暗色模式'}
-                aria-label="切换明暗主题"
-              >
-                {resolvedDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-              </Button>
-            )}
-
-            {!setting?.hideAdmin && (
-              <Link
-                to={loggedIn ? `${adminHref}/tools` : '/login'}
-                data-testid="admin-entry-link"
-                className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium rounded-[var(--vn-radius-sm)] border border-[var(--vn-border)] bg-[var(--vn-surface)] text-[var(--vn-fg)] hover:bg-[var(--vn-surface-hover)] transition-colors"
-              >
-                <Settings className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{loggedIn ? '管理后台' : '登录'}</span>
-              </Link>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* Optional custom announcement header */}
-      {setting?.customHeader && (
-        <div
-          className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-4 text-sm text-[var(--vn-fg-muted)]"
-          dangerouslySetInnerHTML={{ __html: setting.customHeader }}
-        />
+  const renderToolbar = () => (
+    <div className="flex items-center gap-1.5 shrink-0">
+      {hasInternalUrls && (
+        <Button
+          size="sm"
+          variant={networkMode === 'internal' ? 'primary' : 'outline'}
+          onClick={toggleNetworkMode}
+          title="切换外网/内网访问地址"
+        >
+          {networkMode === 'internal' ? (
+            <Network className="h-3.5 w-3.5" />
+          ) : (
+            <Globe className="h-3.5 w-3.5" />
+          )}
+          <span className="hidden md:inline">{networkMode === 'internal' ? '内网' : '外网'}</span>
+        </Button>
       )}
 
-      {/* Main layout: collapsible nested category sidebar + content grid */}
-      <div className={cn(containerWidthClass, 'w-full mx-auto px-4 sm:px-6 pt-6 pb-16 flex-1 flex flex-col lg:flex-row gap-6')}>
-        {/* Hierarchical Category Tree Sidebar */}
-        {catTree.length > 0 && (
-          <aside className="lg:w-60 shrink-0">
-            <div className="vn-surface p-3 lg:sticky lg:top-20 space-y-1">
-              <div className="flex items-center justify-between px-2.5 py-1 text-xs font-medium text-[var(--vn-fg-subtle)]">
-                <span className="inline-flex items-center gap-1.5">
-                  <FolderTree className="h-3.5 w-3.5" />
-                  分类目录
-                </span>
-                <span className="vn-mono">{payload?.tools.length ?? 0}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedCatId(null)}
-                className={cn(
-                  'w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-[var(--vn-radius-sm)] transition-colors cursor-pointer',
-                  selectedCatId === null
-                    ? 'bg-[var(--vn-accent-soft)] text-[var(--vn-accent)] font-medium'
-                    : 'text-[var(--vn-fg-muted)] hover:text-[var(--vn-fg)] hover:bg-[var(--vn-bg-subtle)]',
-                )}
-              >
-                <span>全部工具</span>
-                <span className="vn-mono text-[11px] opacity-70">{payload?.tools.length ?? 0}</span>
-              </button>
-              <div className="max-h-[42vh] lg:max-h-[calc(100vh-12rem)] overflow-y-auto space-y-0.5 pt-1 pb-2">
-                {catTree.map(renderCategoryItem)}
-              </div>
-            </div>
-          </aside>
-        )}
+      {!setting?.hideToggleJumpTarget && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={toggleJumpBlank}
+          title={effectiveJumpBlank ? '当前：新标签页打开（点击切换当前页）' : '当前：当前页跳转（点击切换新标签）'}
+          data-testid="toggle-jump-target-btn"
+        >
+          {effectiveJumpBlank ? (
+            <SquareArrowOutUpRight className="h-3.5 w-3.5" />
+          ) : (
+            <ExternalLink className="h-3.5 w-3.5" />
+          )}
+          <span className="hidden xl:inline">{effectiveJumpBlank ? '新标签' : '当前页'}</span>
+        </Button>
+      )}
 
-        {/* Right main workspace */}
-        <main className="flex-1 min-w-0 space-y-5">
-          {/* Tag filter bar (#88) */}
-          {(payload?.tags?.length ?? 0) > 0 && (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="inline-flex items-center gap-1 text-xs text-[var(--vn-fg-subtle)] mr-1">
-                <Hash className="h-3.5 w-3.5" />
-                标签
-              </span>
-              {payload!.tags.map((tag) => {
-                const active = selectedTag === tag;
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => setSelectedTag(active ? null : tag)}
-                    className={cn(
-                      'px-2.5 py-1 text-xs rounded-[var(--vn-radius-pill)] border transition-colors cursor-pointer',
-                      active
-                        ? 'bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] border-transparent font-medium'
-                        : 'bg-[var(--vn-surface)] text-[var(--vn-fg-muted)] border-[var(--vn-border)] hover:border-[var(--vn-border-strong)] hover:text-[var(--vn-fg)]',
-                    )}
-                  >
-                    #{tag}
-                  </button>
-                );
-              })}
-              {(selectedTag || selectedCatId !== null || query) && (
+      {/* Theme preset switcher */}
+      <div className="relative">
+        <Button
+          size="icon"
+          variant="ghost"
+          title="更换主题风格"
+          aria-label="切换设计风格"
+          data-testid="theme-switcher-btn"
+          onClick={() => setPresetPopoverOpen((o) => !o)}
+        >
+          <Palette className="h-4 w-4" />
+        </Button>
+        {presetPopoverOpen && (
+          <div className="absolute right-0 mt-2 w-64 p-2 vn-surface bg-[var(--vn-surface-elevated)] shadow-[var(--vn-shadow-lg)] z-40 space-y-1">
+            <div className="px-2 py-1 flex items-center justify-between text-[11px] font-medium text-[var(--vn-fg-subtle)]">
+              <span>切换主题系统</span>
+              {localOverride && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedTag(null);
-                    setSelectedCatId(null);
-                    setQuery('');
-                  }}
-                  className="px-2 py-1 text-xs text-[var(--vn-fg-subtle)] hover:text-[var(--vn-danger)] cursor-pointer"
+                  onClick={resetPresetToSiteDefault}
+                  className="inline-flex items-center gap-1 text-[var(--vn-accent)] hover:underline cursor-pointer"
                 >
-                  清除筛选
+                  <RotateCcw className="h-2.5 w-2.5" />
+                  恢复默认
                 </button>
               )}
             </div>
-          )}
-
-          {/* External Search Engines Strip when typing */}
-          {query.trim() && setting?.enableSearchEngine !== false && engines.length > 0 && (
-            <div className="vn-surface p-3 flex items-center gap-2 flex-wrap">
-              <span className="text-xs text-[var(--vn-fg-subtle)]">使用外部搜索引擎检索 “{query.trim()}”：</span>
-              {engines.map((eng) => (
-                <a
-                  key={eng.id}
-                  href={`${eng.baseUrl}?${encodeURIComponent(eng.queryParam)}=${encodeURIComponent(query.trim())}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)] text-[var(--vn-fg)] hover:bg-[var(--vn-accent-soft)] hover:text-[var(--vn-accent)] transition-colors"
-                >
-                  {eng.name}
-                </a>
-              ))}
-            </div>
-          )}
-
-          {/* Tool cards grid */}
-          {loading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {Array.from({ length: 6 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="vn-surface h-28 animate-pulse bg-[var(--vn-bg-subtle)]"
+            {DESIGN_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                data-testid={`quick-preset-${p.id}`}
+                onClick={() => selectPreset(p.id)}
+                className={cn(
+                  'w-full flex items-center justify-between gap-2 px-2.5 py-2 text-left rounded-[var(--vn-radius-sm)] text-xs cursor-pointer transition-colors',
+                  preset === p.id
+                    ? 'bg-[var(--vn-accent-soft)] text-[var(--vn-accent)] font-medium'
+                    : 'text-[var(--vn-fg)] hover:bg-[var(--vn-bg-subtle)]',
+                )}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate">{p.name}</span>
+                    <span className="text-[10px] px-1 py-0 rounded bg-[var(--vn-bg-subtle)] text-[var(--vn-fg-subtle)] shrink-0">
+                      {p.layout === 'topnav' ? '顶栏' : '侧栏'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-[var(--vn-fg-subtle)] truncate">{p.tagline}</div>
+                </div>
+                <span
+                  className="h-3.5 w-3.5 rounded-full border border-[var(--vn-border-strong)] shrink-0"
+                  style={{
+                    backgroundColor: resolvedDark ? p.preview.darkAccent : p.preview.lightAccent,
+                  }}
                 />
-              ))}
-            </div>
-          ) : filteredTools.length === 0 ? (
-            <div className="vn-surface py-16 text-center space-y-3">
-              <p className="text-sm text-[var(--vn-fg-muted)]">没有匹配的书签或工具</p>
-              {loggedIn && (
-                <Link
-                  to={`${adminHref}/tools`}
-                  className="inline-flex items-center gap-1.5 text-xs text-[var(--vn-accent)] hover:underline"
-                >
-                  前往管理后台添加工具 →
-                </Link>
-              )}
-            </div>
-          ) : (
-            <div
-              data-testid="tools-grid"
-              className={cn(
-                'grid gap-3.5',
-                getGridClass(setting?.gridColumns ?? 0, compact),
-              )}
-            >
-              {filteredTools.map((tool, index) => (
-                <ToolCard
-                  key={tool.id}
-                  tool={tool}
-                  shortcutIndex={query.trim() ? index : undefined}
-                  networkMode={networkMode}
-                  jumpTargetBlank={effectiveJumpBlank}
-                  iconMode={effectiveIconMode}
-                  faviconFallback={setting?.faviconFallback || 'letter'}
-                  compact={compact}
-                  enableShortlink={setting?.enableShortlink !== false}
-                  enableIframeEmbed={setting?.enableIframeEmbed !== false}
-                  categoryPath={
-                    tool.catelogId ? catPathById.get(tool.catelogId) : tool.catelog
-                  }
-                  isLoggedIn={loggedIn}
-                  onCopyUrl={handleCopy}
-                  onOpenIframe={(t, resolvedUrl) => setEmbedTarget({ tool: t, url: resolvedUrl })}
-                  onQuickEdit={(t) => setEditingTool(t)}
-                />
-              ))}
-            </div>
-          )}
-        </main>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
+
+      {!setting?.hideThemeSwitch && (
+        <Button
+          size="icon"
+          variant="ghost"
+          onClick={toggleDark}
+          title={resolvedDark ? '切换浅色模式' : '切换暗色模式'}
+          aria-label="切换明暗主题"
+        >
+          {resolvedDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </Button>
+      )}
+
+      {!setting?.hideAdmin && (
+        <Link
+          to={loggedIn ? `${adminHref}/tools` : '/login'}
+          data-testid="admin-entry-link"
+          className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium rounded-[var(--vn-radius-sm)] border border-[var(--vn-border)] bg-[var(--vn-surface)] text-[var(--vn-fg)] hover:bg-[var(--vn-surface-hover)] transition-colors"
+        >
+          <Settings className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">{loggedIn ? '管理后台' : '登录'}</span>
+        </Link>
+      )}
+    </div>
+  );
+
+  const renderSearchBox = (centered = false) => (
+    <div className={cn('relative w-full', centered ? 'max-w-xl mx-auto' : 'flex-1 max-w-xl')}>
+      <Search className="h-4 w-4 text-[var(--vn-fg-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+      <input
+        ref={searchInputRef}
+        type="search"
+        data-testid="home-search-input"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={handleSearchEnter}
+        placeholder="直接敲字搜索书签、拼音首字母、标签、短链… (⌘K)"
+        className={cn(
+          'w-full pl-10 pr-16 text-sm bg-[var(--vn-bg-subtle)] text-[var(--vn-fg)] placeholder:text-[var(--vn-fg-subtle)] border border-[var(--vn-border)] vn-focus-ring transition-all',
+          centered ? 'h-11 rounded-[var(--vn-radius-md)]' : 'h-10 rounded-[var(--vn-radius-pill)]',
+        )}
+      />
+      {query ? (
+        <button
+          type="button"
+          onClick={() => setQuery('')}
+          aria-label="清空搜索"
+          className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--vn-fg-subtle)] hover:text-[var(--vn-fg)] cursor-pointer"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      ) : (
+        <kbd className="vn-mono hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] rounded border border-[var(--vn-border)] bg-[var(--vn-surface)] text-[var(--vn-fg-subtle)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
+          ⌘K
+        </kbd>
+      )}
+    </div>
+  );
+
+  // Horizontal category tabs for Classic / Editorial / Glass (`topnav` layout)
+  const renderTopCategoryBar = () => {
+    if (catTree.length === 0) return null;
+    const activeRoot = selectedPath[0] ?? null;
+    // Build nested sub-category rows along the selected path
+    const subRows: Array<{ parent: CatelogTreeNode; children: CatelogTreeNode[] }> = [];
+    for (const node of selectedPath) {
+      if (node.children.length > 0) {
+        subRows.push({ parent: node, children: node.children });
+      }
+    }
+
+    return (
+      <div data-testid="topnav-category-bar" className="space-y-2">
+        <div className="flex items-center justify-center flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedCatId(null)}
+            className={cn(
+              'px-3.5 py-1.5 text-sm rounded-[var(--vn-radius-sm)] border transition-colors cursor-pointer',
+              selectedCatId === null
+                ? 'bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] border-transparent font-medium'
+                : 'bg-[var(--vn-surface)] text-[var(--vn-fg-muted)] border-[var(--vn-border)] hover:border-[var(--vn-border-strong)] hover:text-[var(--vn-fg)]',
+            )}
+          >
+            全部工具
+          </button>
+          {catTree.map((root) => {
+            const isActive = activeRoot?.id === root.id;
+            return (
+              <button
+                key={root.id}
+                type="button"
+                onClick={() => setSelectedCatId(selectedCatId === root.id ? null : root.id)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm rounded-[var(--vn-radius-sm)] border transition-colors cursor-pointer',
+                  isActive
+                    ? 'bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] border-transparent font-medium'
+                    : 'bg-[var(--vn-surface)] text-[var(--vn-fg-muted)] border-[var(--vn-border)] hover:border-[var(--vn-border-strong)] hover:text-[var(--vn-fg)]',
+                )}
+              >
+                <span>{root.name}</span>
+                {root.children.length > 0 && <ChevronRight className="h-3 w-3 opacity-70" />}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Nested sub-category rows (expanded cleanly under selected parent) */}
+        {subRows.map(({ parent, children }) => (
+          <div key={parent.id} className="flex items-center justify-center flex-wrap gap-1.5">
+            <span className="text-xs text-[var(--vn-fg-subtle)] mr-1">{parent.name} /</span>
+            {children.map((child) => {
+              const active = selectedCatId === child.id || selectedPath.some((p) => p.id === child.id);
+              return (
+                <button
+                  key={child.id}
+                  type="button"
+                  onClick={() => setSelectedCatId(selectedCatId === child.id ? parent.id : child.id)}
+                  className={cn(
+                    'px-2.5 py-1 text-xs rounded-[var(--vn-radius-sm)] border transition-colors cursor-pointer',
+                    active
+                      ? 'bg-[var(--vn-accent-soft)] text-[var(--vn-accent)] border-[var(--vn-accent)]/40 font-medium'
+                      : 'bg-[var(--vn-bg-subtle)] text-[var(--vn-fg-muted)] border-[var(--vn-border)] hover:text-[var(--vn-fg)]',
+                  )}
+                >
+                  {child.name}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  const renderMainContent = () => (
+    <main className="flex-1 min-w-0 space-y-5">
+      {/* Tag filter bar */}
+      {(payload?.tags?.length ?? 0) > 0 && (
+        <div className={cn('flex items-center gap-1.5 flex-wrap', isTopNav && 'justify-center')}>
+          <span className="inline-flex items-center gap-1 text-xs text-[var(--vn-fg-subtle)] mr-1">
+            <Hash className="h-3.5 w-3.5" />
+            标签
+          </span>
+          {payload!.tags.map((tag) => {
+            const active = selectedTag === tag;
+            return (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setSelectedTag(active ? null : tag)}
+                className={cn(
+                  'px-2.5 py-1 text-xs rounded-[var(--vn-radius-pill)] border transition-colors cursor-pointer',
+                  active
+                    ? 'bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] border-transparent font-medium'
+                    : 'bg-[var(--vn-surface)] text-[var(--vn-fg-muted)] border-[var(--vn-border)] hover:border-[var(--vn-border-strong)] hover:text-[var(--vn-fg)]',
+                )}
+              >
+                #{tag}
+              </button>
+            );
+          })}
+          {(selectedTag || selectedCatId !== null || query) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedTag(null);
+                setSelectedCatId(null);
+                setQuery('');
+              }}
+              className="px-2 py-1 text-xs text-[var(--vn-fg-subtle)] hover:text-[var(--vn-danger)] cursor-pointer"
+            >
+              清除筛选
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* External Search Engines Strip when typing */}
+      {query.trim() && setting?.enableSearchEngine !== false && engines.length > 0 && (
+        <div className="vn-surface p-3 flex items-center gap-2 flex-wrap">
+          <span className="text-xs text-[var(--vn-fg-subtle)]">
+            使用外部搜索引擎检索 “{query.trim()}”：
+          </span>
+          {engines.map((eng) => (
+            <a
+              key={eng.id}
+              href={`${eng.baseUrl}?${encodeURIComponent(eng.queryParam)}=${encodeURIComponent(query.trim())}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)] text-[var(--vn-fg)] hover:bg-[var(--vn-accent-soft)] hover:text-[var(--vn-accent)] transition-colors"
+            >
+              {eng.name}
+            </a>
+          ))}
+        </div>
+      )}
+
+      {/* Tool cards grid */}
+      {loading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="vn-surface h-28 animate-pulse bg-[var(--vn-bg-subtle)]"
+            />
+          ))}
+        </div>
+      ) : filteredTools.length === 0 ? (
+        <div className="vn-surface py-16 text-center space-y-3">
+          <p className="text-sm text-[var(--vn-fg-muted)]">没有匹配的书签或工具</p>
+          {loggedIn && (
+            <Link
+              to={`${adminHref}/tools`}
+              className="inline-flex items-center gap-1.5 text-xs text-[var(--vn-accent)] hover:underline"
+            >
+              前往管理后台添加工具 →
+            </Link>
+          )}
+        </div>
+      ) : (
+        <div
+          data-testid="tools-grid"
+          className={cn(
+            'grid gap-4',
+            getGridClass(setting?.gridColumns ?? 0, compact, isTopNav),
+          )}
+        >
+          {filteredTools.map((tool, index) => (
+            <ToolCard
+              key={tool.id}
+              tool={tool}
+              shortcutIndex={query.trim() ? index : undefined}
+              networkMode={networkMode}
+              jumpTargetBlank={effectiveJumpBlank}
+              iconMode={effectiveIconMode}
+              faviconFallback={setting?.faviconFallback || 'letter'}
+              compact={compact}
+              enableShortlink={setting?.enableShortlink !== false}
+              enableIframeEmbed={setting?.enableIframeEmbed !== false}
+              categoryPath={
+                tool.catelogId ? catPathById.get(tool.catelogId) : tool.catelog
+              }
+              isLoggedIn={loggedIn}
+              onCopyUrl={handleCopy}
+              onOpenIframe={(t, resolvedUrl) => setEmbedTarget({ tool: t, url: resolvedUrl })}
+              onQuickEdit={(t) => setEditingTool(t)}
+            />
+          ))}
+        </div>
+      )}
+    </main>
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col" data-layout={activeManifest.layout}>
+      {isTopNav ? (
+        /* Classic / Editorial / Glass: clean top header + centered hero search + horizontal categories */
+        <>
+          <header className="w-full border-b border-[var(--vn-border)]/70 bg-[var(--vn-surface)]/75 backdrop-blur-md sticky top-0 z-30">
+            <div className={cn(containerWidthClass, 'mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4')}>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="h-7 w-7 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] flex items-center justify-center">
+                  <Compass className="h-4 w-4" />
+                </div>
+                <span className="vn-display font-semibold text-base tracking-tight text-[var(--vn-fg)]">
+                  {setting?.title || 'Van Nav'}
+                </span>
+              </div>
+              {renderToolbar()}
+            </div>
+          </header>
+
+          {setting?.customHeader && (
+            <div
+              className={cn(containerWidthClass, 'w-full mx-auto px-4 sm:px-6 pt-4 text-sm text-[var(--vn-fg-muted)] text-center')}
+              dangerouslySetInnerHTML={{ __html: setting.customHeader }}
+            />
+          )}
+
+          <div className={cn(containerWidthClass, 'w-full mx-auto px-4 sm:px-6 pt-8 pb-16 flex-1 space-y-6')}>
+            {renderSearchBox(true)}
+            {renderTopCategoryBar()}
+            {renderMainContent()}
+          </div>
+        </>
+      ) : (
+        /* Studio / Terminal: sticky command bar + left nested category tree sidebar */
+        <>
+          <header className="sticky top-0 z-30 border-b border-[var(--vn-border)] bg-[var(--vn-surface)]/85 backdrop-blur-md">
+            <div className={cn(containerWidthClass, 'mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4')}>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <div className="h-8 w-8 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] flex items-center justify-center shadow-[var(--vn-shadow-sm)]">
+                  <Compass className="h-4 w-4" />
+                </div>
+                <span className="vn-display font-semibold text-base tracking-tight text-[var(--vn-fg)] hidden sm:inline">
+                  {setting?.title || 'Van Nav'}
+                </span>
+              </div>
+              {renderSearchBox(false)}
+              {renderToolbar()}
+            </div>
+          </header>
+
+          {setting?.customHeader && (
+            <div
+              className={cn(containerWidthClass, 'w-full mx-auto px-4 sm:px-6 pt-4 text-sm text-[var(--vn-fg-muted)]')}
+              dangerouslySetInnerHTML={{ __html: setting.customHeader }}
+            />
+          )}
+
+          <div className={cn(containerWidthClass, 'w-full mx-auto px-4 sm:px-6 pt-6 pb-16 flex-1 flex flex-col lg:flex-row gap-6')}>
+            {catTree.length > 0 && (
+              <aside data-testid="sidebar-category-tree" className="lg:w-60 shrink-0">
+                <div className="vn-surface p-3 lg:sticky lg:top-20 space-y-1">
+                  <div className="flex items-center justify-between px-2.5 py-1 text-xs font-medium text-[var(--vn-fg-subtle)]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <FolderTree className="h-3.5 w-3.5" />
+                      分类目录
+                    </span>
+                    <span className="vn-mono">{payload?.tools.length ?? 0}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCatId(null)}
+                    className={cn(
+                      'w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-[var(--vn-radius-sm)] transition-colors cursor-pointer',
+                      selectedCatId === null
+                        ? 'bg-[var(--vn-accent-soft)] text-[var(--vn-accent)] font-medium'
+                        : 'text-[var(--vn-fg-muted)] hover:text-[var(--vn-fg)] hover:bg-[var(--vn-bg-subtle)]',
+                    )}
+                  >
+                    <span>全部工具</span>
+                    <span className="vn-mono text-[11px] opacity-70">{payload?.tools.length ?? 0}</span>
+                  </button>
+                  <div className="max-h-[42vh] lg:max-h-[calc(100vh-12rem)] overflow-y-auto space-y-0.5 pt-1 pb-2">
+                    {catTree.map(renderSidebarCategoryItem)}
+                  </div>
+                </div>
+              </aside>
+            )}
+            {renderMainContent()}
+          </div>
+        </>
+      )}
 
       {/* Footer */}
       <footer className="border-t border-[var(--vn-border)] py-4 px-4 sm:px-6 text-xs text-[var(--vn-fg-subtle)]">
-        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div className={cn(containerWidthClass, 'mx-auto flex flex-wrap items-center justify-between gap-2')}>
           <div className="flex items-center gap-3">
             <span>{setting?.title || 'Van Nav'}</span>
             {setting?.govRecord && <span>{setting.govRecord}</span>}
@@ -658,12 +830,12 @@ export function HomePage() {
                 GitHub
               </a>
             )}
-            <Badge tone="neutral">v3.0</Badge>
+            <Badge tone="neutral">v3.1</Badge>
           </div>
         </div>
       </footer>
 
-      {/* In-page iframe embed viewer (#73) */}
+      {/* In-page iframe embed viewer */}
       <EmbedViewerModal target={embedTarget} onClose={() => setEmbedTarget(null)} />
 
       {/* Homepage Quick Edit Modal */}

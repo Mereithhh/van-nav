@@ -310,6 +310,7 @@ export interface DesignSystemManifest {
   name: string;
   tagline: string;
   description: string;
+  layout: 'topnav' | 'sidebar';
   files: {
     design: string;
     tokens: string;

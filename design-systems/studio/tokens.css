@@ -1,4 +1,3 @@
-:root,
 [data-preset="studio"] {
   --vn-bg: #f7f8fa;
   --vn-bg-subtle: #eff1f5;
@@ -41,7 +40,6 @@
   --vn-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-[data-theme="dark"],
 [data-preset="studio"][data-theme="dark"] {
   --vn-bg: #0b0d12;
   --vn-bg-subtle: #11151e;

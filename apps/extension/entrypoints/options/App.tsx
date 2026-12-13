@@ -241,6 +241,7 @@ export default function App() {
                 value={cfg.themePreset}
                 onChange={(e) => update('themePreset', e.target.value)}
               >
+                <option value="classic">经典主题 (Classic)</option>
                 <option value="studio">Studio Precision</option>
                 <option value="editorial">Warm Editorial</option>
                 <option value="glass">Spatial Glass</option>

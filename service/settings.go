@@ -74,7 +74,7 @@ func defaultSetting() types.Setting {
 		CustomFooter:          "",
 		FaviconFallback:       "letter",
 		AdminPath:             "/admin",
-		ThemePreset:           "studio",
+		ThemePreset:           "classic",
 		GridColumns:           0,
 		IconMode:              "cached",
 		EnableShortlink:       true,
@@ -172,9 +172,9 @@ func GetSetting() types.Setting {
 	} else {
 		ap = "/admin"
 	}
-	tp := nullStr(themePreset, "studio")
+	tp := nullStr(themePreset, "classic")
 	if tp == "" {
-		tp = "studio"
+		tp = "classic"
 	}
 	im := nullStr(iconMode, "cached")
 	if im != "cached" && im != "direct" && im != "none" {
@@ -235,7 +235,7 @@ func UpdateSetting(data types.Setting) error {
 	data.AdminPath = normAdminPath
 
 	if data.ThemePreset == "" {
-		data.ThemePreset = "studio"
+		data.ThemePreset = "classic"
 	}
 	if data.IconMode != "cached" && data.IconMode != "direct" && data.IconMode != "none" {
 		data.IconMode = "cached"

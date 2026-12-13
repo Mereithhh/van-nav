@@ -1,15 +1,29 @@
 import { useState } from 'react';
-import { Copy, Download, FileUp, RefreshCw, Sparkles } from 'lucide-react';
+import {
+  BookOpen,
+  Copy,
+  Download,
+  ExternalLink,
+  FileUp,
+  Keyboard,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
 import { parseNetscapeBookmarksHtml, type ParsedBookmarkItem } from '@van-nav/contracts';
-import { Badge, Button, Field, Input, Switch } from '@van-nav/ui';
+import { Badge, Button, Field, Input, Switch, cn } from '@van-nav/ui';
 import { api } from '../../../lib/api.ts';
 import { useToast } from '../../../lib/toast.tsx';
 import { useAdminData } from '../AdminLayout.tsx';
+
+type BrowserGuideTab = 'chromium' | 'firefox' | 'safari';
+
+const RELEASE_LATEST_URL = 'https://github.com/Mereithhh/van-nav/releases/latest';
 
 export function BookmarksSyncTab() {
   const { data, refresh } = useAdminData();
   const toast = useToast();
 
+  const [guideBrowser, setGuideBrowser] = useState<BrowserGuideTab>('chromium');
   const [rawHtml, setRawHtml] = useState('');
   const [preview, setPreview] = useState<ParsedBookmarkItem[]>([]);
   const [rootCatelog, setRootCatelog] = useState('');
@@ -95,50 +109,135 @@ export function BookmarksSyncTab() {
         </p>
       </div>
 
-      {/* Sync status + 1-click Extension Pairing */}
-      <div className="vn-surface p-5 space-y-4">
+      {/* Sync status + Interactive Extension Install Guide */}
+      <div className="vn-surface p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <RefreshCw className="h-4 w-4 text-[var(--vn-accent)]" />
-              <h3 className="text-sm font-semibold">跨浏览器双向同步引擎</h3>
+              <h3 className="text-sm font-semibold">跨浏览器扩展安装教程与双向同步</h3>
               <Badge tone="accent">Revision #{data?.syncState?.revision ?? 1}</Badge>
             </div>
             <p className="text-xs text-[var(--vn-fg-muted)]">
               当前服务端维护 {data?.syncState?.catelogCount ?? 0} 个分类节点、
-              {data?.syncState?.toolCount ?? 0} 条书签；扩展端支持 Chrome / Edge / Firefox / Safari 自动三方合并与冲突策略选择。
+              {data?.syncState?.toolCount ?? 0} 条书签；扩展端支持三方合并与冲突策略。
             </p>
           </div>
-          <Button variant="primary" size="sm" onClick={copyPairingConfig}>
-            <Copy className="h-3.5 w-3.5" />
-            一键复制扩展配对 JSON
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={RELEASE_LATEST_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-[var(--vn-radius-sm)] border border-[var(--vn-border)] bg-[var(--vn-surface)] hover:bg-[var(--vn-surface-hover)]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              下载最新扩展包
+            </a>
+            <Button variant="primary" size="sm" onClick={copyPairingConfig}>
+              <Copy className="h-3.5 w-3.5" />
+              一键复制扩展配对 JSON
+            </Button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          <div className="p-3 rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)] space-y-1">
-            <div className="font-medium text-[var(--vn-fg)]">1. 安装浏览器扩展</div>
-            <div className="text-[var(--vn-fg-muted)]">
-              Chrome / Edge / Arc 加载 <code className="vn-mono">chrome-mv3</code>，Firefox 加载{' '}
-              <code className="vn-mono">firefox-mv3</code>，Safari 通过 Xcode 转换包安装。
+        {/* Interactive Browser Install Steps */}
+        <div className="rounded-[var(--vn-radius-md)] border border-[var(--vn-border)] bg-[var(--vn-bg-subtle)]/60 p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--vn-fg)]">
+              <BookOpen className="h-3.5 w-3.5 text-[var(--vn-accent)]" />
+              分浏览器安装步骤
+            </div>
+            <div className="inline-flex items-center gap-1 p-0.5 rounded-[var(--vn-radius-sm)] bg-[var(--vn-surface)] border border-[var(--vn-border)] text-xs">
+              {(
+                [
+                  ['chromium', 'Chrome / Edge / Brave / Arc'],
+                  ['firefox', 'Firefox'],
+                  ['safari', 'Safari (macOS)'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  data-testid={`ext-guide-tab-${key}`}
+                  onClick={() => setGuideBrowser(key)}
+                  className={cn(
+                    'px-2.5 py-1 rounded-[var(--vn-radius-sm)] transition-colors cursor-pointer',
+                    guideBrowser === key
+                      ? 'bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] font-medium'
+                      : 'text-[var(--vn-fg-muted)] hover:text-[var(--vn-fg)]',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
-          <div className="p-3 rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)] space-y-1">
-            <div className="font-medium text-[var(--vn-fg)]">2. 一键粘贴配对</div>
-            <div className="text-[var(--vn-fg-muted)]">
-              在扩展设置页点击「粘贴配对 JSON」，自动填入当前服务地址与 API Token 并完成连通性自检。
-            </div>
-          </div>
-          <div className="p-3 rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)] space-y-1">
-            <div className="font-medium text-[var(--vn-fg)]">3. 选择同步目录与策略</div>
-            <div className="text-[var(--vn-fg-muted)]">
-              支持双向增量同步、仅推送、仅拉取及最新优先 / 服务端优先 / 客户端优先冲突策略，内置变更预览。
-            </div>
+
+          {guideBrowser === 'chromium' && (
+            <ol className="list-decimal list-inside space-y-1.5 text-xs text-[var(--vn-fg-muted)] leading-relaxed">
+              <li>
+                前往 GitHub Releases 下载 <code className="vn-mono text-[var(--vn-fg)]">van-navextension-*-chrome.zip</code>，解压到本地<strong>固定目录</strong>（请勿删除该目录）。
+              </li>
+              <li>
+                地址栏打开 <code className="vn-mono text-[var(--vn-fg)]">chrome://extensions/</code>（Edge 为 <code className="vn-mono text-[var(--vn-fg)]">edge://extensions/</code>，Arc 为 <code className="vn-mono text-[var(--vn-fg)]">arc://extensions/</code>）。
+              </li>
+              <li>
+                开启右上角/左侧的 <strong>「开发者模式」</strong>，点击 <strong>「加载已解压的扩展程序」</strong>，选中解压后的目录。
+              </li>
+              <li>
+                点击上方「一键复制扩展配对 JSON」，打开插件设置页粘贴解析并点击「保存并测试连接」即可启用双向同步。
+              </li>
+            </ol>
+          )}
+
+          {guideBrowser === 'firefox' && (
+            <ol className="list-decimal list-inside space-y-1.5 text-xs text-[var(--vn-fg-muted)] leading-relaxed">
+              <li>
+                前往 GitHub Releases 下载 <code className="vn-mono text-[var(--vn-fg)]">van-navextension-*-firefox.zip</code> 并解压。
+              </li>
+              <li>
+                地址栏打开 <code className="vn-mono text-[var(--vn-fg)]">about:debugging#/runtime/this-firefox</code>，点击 <strong>「临时载入附加组件…」</strong> 并选择目录中的 <code className="vn-mono text-[var(--vn-fg)]">manifest.json</code>。
+              </li>
+              <li>
+                若使用 Firefox Developer / Nightly 希望长期保留：在 <code className="vn-mono text-[var(--vn-fg)]">about:config</code> 将 <code className="vn-mono text-[var(--vn-fg)]">xpinstall.signatures.required</code> 设为 <code className="vn-mono text-[var(--vn-fg)]">false</code>，将压缩包改名为 <code className="vn-mono text-[var(--vn-fg)]">.xpi</code> 拖入 <code className="vn-mono text-[var(--vn-fg)]">about:addons</code>。
+              </li>
+              <li>
+                打开扩展设置，粘贴上方一键复制的配对 JSON 并保存测试即可开始同步。
+              </li>
+            </ol>
+          )}
+
+          {guideBrowser === 'safari' && (
+            <ol className="list-decimal list-inside space-y-1.5 text-xs text-[var(--vn-fg-muted)] leading-relaxed">
+              <li>
+                在装有 Xcode 的 macOS 上克隆 <code className="vn-mono text-[var(--vn-fg)]">van-nav</code> 仓库并执行 <code className="vn-mono text-[var(--vn-fg)]">pnpm install && ./apps/extension/scripts/package-safari.sh</code>。
+              </li>
+              <li>
+                使用 Xcode 打开生成的 <code className="vn-mono text-[var(--vn-fg)]">apps/extension/.output/safari-xcode/</code> 工程，按 <code className="vn-mono text-[var(--vn-fg)]">Cmd + R</code> 运行一次。
+              </li>
+              <li>
+                打开 Safari → <strong>设置 → 扩展</strong>，勾选启用 Van Nav 并授予网站访问权限。
+              </li>
+              <li>
+                进入扩展设置页粘贴配对 JSON 完成连接与书签同步配置。
+              </li>
+            </ol>
+          )}
+
+          <div className="pt-2 border-t border-[var(--vn-border)] flex flex-wrap items-center gap-4 text-[11px] text-[var(--vn-fg-subtle)]">
+            <span className="inline-flex items-center gap-1">
+              <Keyboard className="h-3.5 w-3.5 text-[var(--vn-accent)]" />
+              地址栏输入 <code className="vn-mono text-[var(--vn-fg)]">vn 关键词</code> 直达书签
+            </span>
+            <span>
+              快捷键 <code className="vn-mono text-[var(--vn-fg)]">Alt+Shift+V</code> 一键收藏当前页
+            </span>
+            <span>书签同步默认映射在书签栏 <code className="vn-mono text-[var(--vn-fg)]">VanNav</code> 独立目录，不干扰原有书签</span>
           </div>
         </div>
       </div>
 
-      {/* HTML Bookmark Import / Export (#25) */}
+      {/* HTML Bookmark Import / Export */}
       <div className="vn-surface p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

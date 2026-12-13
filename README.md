@@ -6,7 +6,7 @@
 - **多级嵌套分类 + 多标签（Tag）**：完整对应浏览器书签文件夹树，支持任意层级嵌套与跨分类标签筛选。
 - **跨浏览器扩展 & 双向增量书签同步**：内置 WXT 扩展（一键构建 Chrome / Edge / Brave / Arc / Firefox / Safari），支持三方合并双向同步、冲突策略选择、一键 JSON 配对、地址栏 Omnibox (`vn 关键词`) 与 `Alt+Shift+V` 快捷收藏。
 - **Netscape HTML 书签导入 / 导出**：直接拖拽导入 Chrome / Edge / Firefox / Safari 导出的 `.html` 书签并预览层级结构。
-- **语义化 Design System（4 套内置主题预设）**：彻底去除 Ant Design，基于 Tailwind v4 + Radix UI + `--vn-*` 语义 Token 重写前后台，内置 `Studio Precision`、`Warm Editorial`、`Spatial Glass`、`Mission Terminal` 4 套主题且前后台完整支持明暗切换。
+- **主题系统（默认经典主题，5 套可切换）**：彻底去除 Ant Design，基于 Tailwind v4 + Radix UI + `--vn-*` 语义 Token 重写前后台；默认提供 **经典主题 (`classic`)**（居中搜索框 + 顶部横向分类栏），可在后台或首页自由切换至 `Studio 工作台`、`Warm Editorial 暖纸刊物`、`Spatial Glass 空间磨砂`、`Mission Terminal 极客终端`，且前后台完整支持明暗切换。
 - **安全与高级能力**：自定义管理后台路径（旧 `/admin` 自动 404）、自定义短链 `/s/:slug`（支持 `?mode=internal`）、页内 iframe 嵌入（自动探测 `X-Frame-Options` / CSP 并提供降级打开）、外网/内网双地址切换、PC 列数与图标加载模式（缓存 / 直链 / 无图）、死链巡检、隐私模式。
 - **多数据库驱动**：默认零配置纯 Go SQLite，也支持通过 `--db-driver mysql --db-dsn ...` 接入 MySQL / MariaDB。
 - **原生 MCP Server（10 个工具）**：支持 Streamable HTTP (`/mcp`) 与 `--mcp-stdio`，供 Claude Code / Cursor / Antigravity 直接管理书签、导入 HTML 与查看同步状态。
@@ -36,18 +36,19 @@ docker run -d --name tools --restart always \
 
 ## 跨浏览器扩展安装与配对
 
-扩展源码位于 [apps/extension](apps/extension)，共享 `@van-nav/contracts` 协议与同步引擎：
+完整图文分步教程见 **[docs/extension-install.md](docs/extension-install.md)**（管理后台「书签导入与同步」页也已内置交互式分浏览器教程）：
+
+1. 前往 [GitHub Releases 最新版](https://github.com/Mereithhh/van-nav/releases/latest) 下载对应浏览器压缩包（`chrome.zip` 适用 Chrome/Edge/Brave/Arc，`firefox.zip` 适用 Firefox）并解压到固定目录。
+2. Chrome / Edge 打开 `chrome://extensions/`（或 `edge://extensions/`）→ 开启「开发者模式」→「加载已解压的扩展程序」选中解压目录；Firefox 打开 `about:debugging#/runtime/this-firefox` 载入 `manifest.json`；Safari 在 macOS 运行 `./apps/extension/scripts/package-safari.sh`。
+3. 登录 Van Nav 后台 → **书签导入与同步** → 点击「一键复制扩展配对 JSON」→ 在扩展设置页粘贴解析并测试连接即可开启双向书签同步。
+
+如需本地从源码构建：
 
 ```bash
 pnpm install
 pnpm build:ext
-# 产物位置：
-# - Chrome / Edge / Brave / Arc: apps/extension/.output/chrome-mv3
-# - Firefox:                     apps/extension/.output/firefox-mv2
-# - Safari:                      apps/extension/.output/safari-mv2 (macOS 可运行 scripts/package-safari.sh 生成 Xcode 工程)
+# 产物位置：apps/extension/.output/{chrome-mv3,firefox-mv2,safari-mv2}
 ```
-
-配对步骤：登录 Van Nav 后台 → **书签导入与同步** → 点击「一键复制扩展配对 JSON」→ 在扩展设置页粘贴解析并测试连接即可。
 
 ## Monorepo 架构与开发命令
 

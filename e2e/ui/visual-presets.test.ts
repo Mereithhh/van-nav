@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from '../lib/playwright/suite.ts';
 
-const PRESETS = ['studio', 'editorial', 'glass', 'terminal'] as const;
+const PRESETS = ['classic', 'studio', 'editorial', 'glass', 'terminal'] as const;
 
 test.describe('Visual & Responsive Audit across Design Presets', () => {
   test('[P1] renders all 4 presets in light & dark modes without console errors or horizontal overflow', async ({

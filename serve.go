@@ -15,6 +15,12 @@ type ServeFileSystem interface {
 	Exists(prefix string, path string) bool
 }
 
+func setNoCacheHeaders(c *gin.Context) {
+	c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+	c.Header("Pragma", "no-cache")
+	c.Header("Expires", "0")
+}
+
 func Serve(urlPrefix string, fs ServeFileSystem) gin.HandlerFunc {
 	fileserver := http.FileServer(fs)
 	if urlPrefix != "" {
@@ -40,6 +46,12 @@ func Serve(urlPrefix string, fs ServeFileSystem) gin.HandlerFunc {
 		}
 
 		if fs.Exists(urlPrefix, reqPath) {
+			switch {
+			case reqPath == "/" || reqPath == "/index.html" || reqPath == "/service-worker.js" || reqPath == "/sw.js":
+				setNoCacheHeaders(c)
+			case strings.HasPrefix(reqPath, "/assets/"):
+				c.Header("Cache-Control", "public, max-age=31536000, immutable")
+			}
 			fileserver.ServeHTTP(c.Writer, c.Request)
 			c.Abort()
 			return
@@ -51,6 +63,7 @@ func Serve(urlPrefix string, fs ServeFileSystem) gin.HandlerFunc {
 			return
 		}
 		defer file.Close()
+		setNoCacheHeaders(c)
 		http.ServeContent(c.Writer, c.Request, "index.html", time.Now(), file)
 		c.Abort()
 	}

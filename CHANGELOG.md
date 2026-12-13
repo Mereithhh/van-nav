@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.1.0] - 2026-12-13
+
+### 🐛 Bug Fixes
+
+- **彻底修复直接进主页仍是旧版 UI、从后台返回主页才显示新版 UI 的缓存割裂问题**：
+  - 新增自毁型 `public/service-worker.js`（与 `/sw.js` 别名），自动接管并注销老版本遗留的 CRA Workbox Service Worker、清空旧缓存并刷新页面。
+  - Go 静态服务 `serve.go` 对 `/`、`index.html`、`service-worker.js` 及所有 SPA HTML 强制返回 `Cache-Control: no-cache, no-store, must-revalidate`；仅对带 hash 的 `/assets/*` 开启长缓存。
+  - 统一前台与后台的主题加载优先级，以服务端站点设置为准，消除前后台切换时的样式差异。
+
+### ✨ Features
+
+- **主题系统升级（默认经典主题 Classic + 5 套主题自由切换）**：新增 **经典主题 (`classic`)** 并设为默认主题，还原 Van Nav 标志性的居中搜索框 + 顶部横向分类栏 + 轻盈浮动卡片布局（同时支持二级/多级子分类行展开与多标签）；支持在后台和首页自由切换 `classic` / `studio` / `editorial` / `glass` / `terminal`（覆盖顶部横栏与左侧目录树两种布局）。
+- **跨浏览器插件安装与使用教程**：新增完整分浏览器教程文档 [docs/extension-install.md](docs/extension-install.md)，并在管理后台「书签导入与同步」页内置 Chrome/Edge/Arc、Firefox、Safari 交互式安装与一键配对引导。
+
 ## [3.0.0] - 2026-12-13
 
 ### 🚀 Architecture & Toolchain Modernization

@@ -355,4 +355,17 @@ func TestIssue68PureInternalToolBatchLogoRefreshAndSettings(t *testing.T) {
 	if after.DefaultCatelogId != 1 || after.LayoutWidth != "wide" {
 		t.Fatalf("expected defaultCatelogId=1 layoutWidth=wide, got %d %q", after.DefaultCatelogId, after.LayoutWidth)
 	}
+
+	// 5. Verify direct "/" serves no-cache headers and default themePreset is classic
+	rHome, err := http.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatalf("get / failed: %v", err)
+	}
+	rHome.Body.Close()
+	if !strings.Contains(rHome.Header.Get("Cache-Control"), "no-cache") {
+		t.Fatalf("expected no-cache Cache-Control on /, got %q", rHome.Header.Get("Cache-Control"))
+	}
+	if after.ThemePreset != "classic" {
+		t.Fatalf("expected default themePreset to be classic, got %q", after.ThemePreset)
+	}
 }

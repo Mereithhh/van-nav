@@ -241,7 +241,7 @@ func ensureV3Columns() error {
 		{"nav_setting", "customFooter", "TEXT DEFAULT ''", "MEDIUMTEXT"},
 		{"nav_setting", "faviconFallback", "TEXT DEFAULT 'letter'", "VARCHAR(512) DEFAULT 'letter'"},
 		{"nav_setting", "adminPath", "TEXT DEFAULT '/admin'", "VARCHAR(128) DEFAULT '/admin'"},
-		{"nav_setting", "themePreset", "TEXT DEFAULT 'studio'", "VARCHAR(64) DEFAULT 'studio'"},
+		{"nav_setting", "themePreset", "TEXT DEFAULT 'classic'", "VARCHAR(64) DEFAULT 'classic'"},
 		{"nav_setting", "gridColumns", "INTEGER DEFAULT 0", "INT DEFAULT 0"},
 		{"nav_setting", "iconMode", "TEXT DEFAULT 'cached'", "VARCHAR(32) DEFAULT 'cached'"},
 		{"nav_setting", "enableShortlink", "BOOLEAN DEFAULT 1", "TINYINT(1) DEFAULT 1"},
@@ -311,7 +311,7 @@ func seedDefaults() error {
 			false, false, false, true,
 			false, false, "system",
 			true, false, "", "", "", "letter",
-			"/admin", "studio", 0, "cached", true, true,
+			"/admin", "classic", 0, "cached", true, true,
 		); err != nil {
 			return err
 		}

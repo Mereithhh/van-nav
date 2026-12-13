@@ -24,7 +24,7 @@ func runIdempotentMigrations() error {
 		"UPDATE `nav_table` SET `shortCode` = '' WHERE `shortCode` IS NULL;",
 		"UPDATE `nav_table` SET `openMode` = 'default' WHERE `openMode` IS NULL OR `openMode` = '';",
 		"UPDATE `nav_setting` SET `adminPath` = '/admin' WHERE `adminPath` IS NULL OR `adminPath` = '';",
-		"UPDATE `nav_setting` SET `themePreset` = 'studio' WHERE `themePreset` IS NULL OR `themePreset` = '';",
+		"UPDATE `nav_setting` SET `themePreset` = 'classic' WHERE `themePreset` IS NULL OR `themePreset` = '';",
 		"UPDATE `nav_setting` SET `iconMode` = 'cached' WHERE `iconMode` IS NULL OR `iconMode` = '';",
 	}
 	for _, s := range stmts {
@@ -151,6 +151,14 @@ func backfillSyncMetadata() error {
 	}
 
 	// Ensure sync_revision exists in nav_meta
-	_, err = GetOrCreateMeta("sync_revision", func() string { return "1" })
-	return err
+	if _, err := GetOrCreateMeta("sync_revision", func() string { return "1" }); err != nil {
+		return err
+	}
+
+	// One-time v3.1 default theme alignment: upgrade unmodified v3.0.0 'studio' default to 'classic'
+	if flag, err := GetMeta("v3_1_default_classic"); err == nil && flag == "" {
+		_, _ = DB.Exec("UPDATE `nav_setting` SET `themePreset` = 'classic' WHERE `themePreset` = 'studio'")
+		_ = UpsertMeta("v3_1_default_classic", "1")
+	}
+	return nil
 }
