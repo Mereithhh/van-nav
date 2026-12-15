@@ -26,7 +26,9 @@ func toNullableParentId(v int) *int {
 	return &cp
 }
 
-func wouldCreateCatelogCycle(id int, candidateParentId int) bool {
+type rowQuerier interface{ QueryRow(string, ...any) *sql.Row }
+
+func wouldCreateCatelogCycle(q rowQuerier, id int, candidateParentId int) bool {
 	if candidateParentId <= 0 {
 		return false
 	}
@@ -41,7 +43,7 @@ func wouldCreateCatelogCycle(id int, candidateParentId int) bool {
 		}
 		visited[cursor] = true
 		var nextParent sql.NullInt64
-		if err := database.DB.QueryRow("SELECT COALESCE(`parentId`, 0) FROM `nav_catelog` WHERE `id` = ?", cursor).Scan(&nextParent); err != nil {
+		if err := q.QueryRow("SELECT COALESCE(`parentId`, 0) FROM `nav_catelog` WHERE `id` = ?", cursor).Scan(&nextParent); err != nil {
 			break
 		}
 		cursor = int(nextParent.Int64)
@@ -55,29 +57,22 @@ func UpdateCatelog(data types.UpdateCatelogDto) error {
 		return fmt.Errorf("分类名称不能为空")
 	}
 
+	tx, rev, err := beginRevision()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	var oldName string
-	if err := database.DB.QueryRow("SELECT `name` FROM `nav_catelog` WHERE `id` = ?", data.Id).Scan(&oldName); err != nil {
+	if err := tx.QueryRow("SELECT `name` FROM `nav_catelog` WHERE `id` = ?", data.Id).Scan(&oldName); err != nil {
 		return fmt.Errorf("未找到该分类: %w", err)
 	}
 
 	parentId := intPtrValue(data.ParentId)
-	if wouldCreateCatelogCycle(data.Id, parentId) {
+	if wouldCreateCatelogCycle(tx, data.Id, parentId) {
 		return fmt.Errorf("不能将分类设置为自身或子分类的下级")
 	}
 
-	rev := NextSyncRevision()
 	now := NowUTC()
-
-	tx, err := database.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback()
-		}
-	}()
-
 	if _, err = tx.Exec(
 		"UPDATE `nav_catelog` SET `name` = ?, `parentId` = ?, `sort` = ?, `hide` = ?, `updatedAt` = ?, `revision` = ? WHERE `id` = ?",
 		data.Name, parentId, data.Sort, data.Hide, now, rev, data.Id,
@@ -105,9 +100,14 @@ func AddCatelog(data types.AddCatelogDto) (int64, error) {
 	}
 	parentId := intPtrValue(data.ParentId)
 
+	tx, rev, err := beginRevision()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
 	// Deduplicate only within the same parent level so nested categories can reuse leaf names (e.g. Work/Docs & Personal/Docs)
 	var existingId int64
-	err := database.DB.QueryRow(
+	err = tx.QueryRow(
 		"SELECT `id` FROM `nav_catelog` WHERE `name` = ? AND COALESCE(`parentId`, 0) = ? LIMIT 1",
 		data.Name, parentId,
 	).Scan(&existingId)
@@ -122,17 +122,29 @@ func AddCatelog(data types.AddCatelogDto) (int64, error) {
 	if syncUuid == "" {
 		syncUuid = uuid.NewString()
 	}
-	rev := NextSyncRevision()
+	if data.SyncUuid != "" {
+		err = tx.QueryRow("SELECT `id` FROM `nav_catelog` WHERE `syncUuid`=? LIMIT 1", syncUuid).Scan(&existingId)
+		if err == nil {
+			return existingId, nil
+		}
+		if err != sql.ErrNoRows {
+			return 0, err
+		}
+	}
 	now := NowUTC()
 
-	res, err := database.DB.Exec(
+	res, err := tx.Exec(
 		"INSERT INTO `nav_catelog` (`name`, `parentId`, `sort`, `hide`, `syncUuid`, `updatedAt`, `revision`) VALUES (?, ?, ?, ?, ?, ?, ?)",
 		data.Name, parentId, data.Sort, data.Hide, syncUuid, now, rev,
 	)
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
 }
 
 // EnsureCatelogPath creates or resolves a nested path like ["Dev", "Cloud", "AWS"] and returns (leafId, leafName, createdCount).
@@ -190,14 +202,12 @@ func EnsureCatelogPath(segments []string, hide bool) (int, string, int, error) {
 
 // DeleteCatelog deletes a category by id, re-parents direct children to its parent, and records a sync tombstone.
 func DeleteCatelog(id int) error {
-	rev := NextSyncRevision()
-	now := NowUTC()
-	tx, err := database.DB.Begin()
+	tx, rev, err := beginRevision()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-
+	now := NowUTC()
 	var syncUuid, parentName, name string
 	var parentId int
 	var hidden bool
@@ -236,11 +246,10 @@ func DeleteCatelog(id int) error {
 		return fmt.Errorf("分类不存在")
 	}
 
-	if err = tx.Commit(); err != nil {
+	if err = recordTombstone(tx, "catelog", syncUuid, rev); err != nil {
 		return err
 	}
-	RecordTombstone("catelog", syncUuid, rev)
-	return nil
+	return tx.Commit()
 }
 
 func scanCatelog(scanner interface{ Scan(...any) error }) (types.Catelog, error) {
@@ -309,4 +318,25 @@ func GetCatelogBySyncUuid(syncUuid string) (types.Catelog, error) {
 		syncUuid,
 	)
 	return scanCatelog(row)
+}
+
+// Attach a parent that arrived later in this batch only if the matching
+// child is still unparented. Publish the change as a revision.
+func linkPendingParent(id, parent int, uuid string) error {
+	tx, rev, err := beginRevision()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if wouldCreateCatelogCycle(tx, id, parent) {
+		return nil
+	}
+	result, err := tx.Exec("UPDATE `nav_catelog` SET `parentId`=?, `revision`=?, `updatedAt`=? WHERE `id`=? AND `syncUuid`=? AND COALESCE(`parentId`,0)=0", parent, rev, NowUTC(), id, uuid)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	return tx.Commit()
 }

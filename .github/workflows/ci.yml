@@ -61,3 +61,29 @@ jobs:
           pnpm test:e2e:ui
           pnpm test:e2e:visual
           pnpm test:e2e:ext
+
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: vannav_test
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=3s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Test concurrent MySQL bootstrap and sync
+        env:
+          VAN_NAV_TEST_MYSQL_DSN: root@tcp(127.0.0.1:${{ job.services.mysql.ports[3306] }})/vannav_test
+        run: |
+          mkdir -p public
+          echo test > public/index.html
+          go test -v -run '^TestCloudMySQL$' .

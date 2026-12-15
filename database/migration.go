@@ -35,17 +35,35 @@ func runIdempotentMigrations() error {
 
 	// Ensure indexes (dialect-aware for SQLite & MySQL)
 	if IsMySQL() {
-		_ = ensureIndex("nav_img", "idx_nav_img_url", "`url`(255)")
+		if err := ensureIndex("nav_img", "idx_nav_img_url", "`url`(255)"); err != nil {
+			return err
+		}
 	} else {
-		_ = ensureIndex("nav_img", "idx_nav_img_url", "`url`")
+		if err := ensureIndex("nav_img", "idx_nav_img_url", "`url`"); err != nil {
+			return err
+		}
 	}
-	_ = ensureIndex("nav_table", "idx_nav_table_catelog", "`catelog`")
-	_ = ensureIndex("nav_table", "idx_nav_table_catelog_id", "`catelogId`")
-	_ = ensureIndex("nav_table", "idx_nav_table_short_code", "`shortCode`")
-	_ = ensureIndex("nav_table", "idx_nav_table_sync_uuid", "`syncUuid`")
-	_ = ensureIndex("nav_catelog", "idx_nav_catelog_parent", "`parentId`")
-	_ = ensureIndex("nav_catelog", "idx_nav_catelog_sync_uuid", "`syncUuid`")
-	_ = ensureIndex("nav_sync_tombstone", "idx_nav_sync_tombstone_rev", "`revision`")
+	if err := ensureIndex("nav_table", "idx_nav_table_catelog", "`catelog`"); err != nil {
+		return err
+	}
+	if err := ensureIndex("nav_table", "idx_nav_table_catelog_id", "`catelogId`"); err != nil {
+		return err
+	}
+	if err := ensureIndex("nav_table", "idx_nav_table_short_code", "`shortCode`"); err != nil {
+		return err
+	}
+	if err := ensureIndex("nav_table", "idx_nav_table_sync_uuid", "`syncUuid`"); err != nil {
+		return err
+	}
+	if err := ensureIndex("nav_catelog", "idx_nav_catelog_parent", "`parentId`"); err != nil {
+		return err
+	}
+	if err := ensureIndex("nav_catelog", "idx_nav_catelog_sync_uuid", "`syncUuid`"); err != nil {
+		return err
+	}
+	if err := ensureIndex("nav_sync_tombstone", "idx_nav_sync_tombstone_rev", "`revision`"); err != nil {
+		return err
+	}
 
 	if err := backfillSyncMetadata(); err != nil {
 		return err
@@ -70,7 +88,8 @@ func backfillSyncMetadata() error {
 	for catRows.Next() {
 		var r rowMeta
 		if err := catRows.Scan(&r.id, &r.syncUuid, &r.updatedAt); err != nil {
-			continue
+			catRows.Close()
+			return err
 		}
 		if r.syncUuid == "" || r.updatedAt == "" {
 			if r.syncUuid == "" {
@@ -83,26 +102,36 @@ func backfillSyncMetadata() error {
 		}
 	}
 	catRows.Close()
+	if err := catRows.Err(); err != nil {
+		return err
+	}
 	for _, u := range catUpdates {
-		_, _ = DB.Exec("UPDATE `nav_catelog` SET `syncUuid` = ?, `updatedAt` = ? WHERE `id` = ?", u.syncUuid, u.updatedAt, u.id)
+		if _, err := DB.Exec("UPDATE `nav_catelog` SET `syncUuid` = ?, `updatedAt` = ? WHERE `id` = ?", u.syncUuid, u.updatedAt, u.id); err != nil {
+			return err
+		}
 	}
 
 	// Build name -> id map for backfilling nav_table.catelogId
 	catNameToId := map[string]int{}
 	nameRows, err := DB.Query("SELECT `id`, `name` FROM `nav_catelog` ORDER BY `id` ASC")
-	if err == nil {
-		for nameRows.Next() {
-			var id int
-			var name string
-			if err := nameRows.Scan(&id, &name); err == nil {
-				if _, exists := catNameToId[name]; !exists {
-					catNameToId[name] = id
-				}
-			}
-		}
-		nameRows.Close()
+	if err != nil {
+		return err
 	}
-
+	for nameRows.Next() {
+		var id int
+		var name string
+		if err := nameRows.Scan(&id, &name); err != nil {
+			nameRows.Close()
+			return err
+		}
+		if _, exists := catNameToId[name]; !exists {
+			catNameToId[name] = id
+		}
+	}
+	nameRows.Close()
+	if err := nameRows.Err(); err != nil {
+		return err
+	}
 	// 2. Backfill tool syncUuid, updatedAt, and catelogId
 	toolRows, err := DB.Query("SELECT `id`, COALESCE(`syncUuid`, ''), COALESCE(`updatedAt`, ''), COALESCE(`catelog`, ''), COALESCE(`catelogId`, 0) FROM `nav_table`")
 	if err != nil {
@@ -117,13 +146,14 @@ func backfillSyncMetadata() error {
 	var toolUpdates []toolMeta
 	for toolRows.Next() {
 		var (
-			id        int
-			su, ua    string
-			catName   string
-			catId     sql.NullInt64
+			id      int
+			su, ua  string
+			catName string
+			catId   sql.NullInt64
 		)
 		if err := toolRows.Scan(&id, &su, &ua, &catName, &catId); err != nil {
-			continue
+			toolRows.Close()
+			return err
 		}
 		cid := int(catId.Int64)
 		needsUpdate := false
@@ -146,8 +176,13 @@ func backfillSyncMetadata() error {
 		}
 	}
 	toolRows.Close()
+	if err := toolRows.Err(); err != nil {
+		return err
+	}
 	for _, u := range toolUpdates {
-		_, _ = DB.Exec("UPDATE `nav_table` SET `syncUuid` = ?, `updatedAt` = ?, `catelogId` = ? WHERE `id` = ?", u.syncUuid, u.updatedAt, u.catelogId, u.id)
+		if _, err := DB.Exec("UPDATE `nav_table` SET `syncUuid` = ?, `updatedAt` = ?, `catelogId` = ? WHERE `id` = ?", u.syncUuid, u.updatedAt, u.catelogId, u.id); err != nil {
+			return err
+		}
 	}
 
 	// Ensure sync_revision exists in nav_meta
@@ -156,9 +191,13 @@ func backfillSyncMetadata() error {
 	}
 
 	// One-time v3.1 default theme alignment: upgrade unmodified v3.0.0 'studio' default to 'classic'
-	if flag, err := GetMeta("v3_1_default_classic"); err == nil && flag == "" {
-		_, _ = DB.Exec("UPDATE `nav_setting` SET `themePreset` = 'classic' WHERE `themePreset` = 'studio'")
-		_ = UpsertMeta("v3_1_default_classic", "1")
+	if flag, err := GetMeta("v3_1_default_classic"); err != nil {
+		return err
+	} else if flag == "" {
+		if _, err := DB.Exec("UPDATE `nav_setting` SET `themePreset` = 'classic' WHERE `themePreset` = 'studio'"); err != nil {
+			return err
+		}
+		return UpsertMeta("v3_1_default_classic", "1")
 	}
 	return nil
 }

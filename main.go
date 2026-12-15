@@ -138,7 +138,7 @@ func SetupRouter() *gin.Engine {
 }
 
 var (
-	port      = flag.String("port", "6412", "指定监听端口")
+	port      = flag.String("port", firstNonEmpty(os.Getenv("PORT"), "6412"), "指定监听端口")
 	addr      = flag.String("addr", "0.0.0.0", "指定监听地址")
 	dbPath    = flag.String("db", "./data/nav.db", "指定 SQLite 数据库路径")
 	dbDriver  = flag.String("db-driver", "", "指定数据库驱动: sqlite (默认) 或 mysql/mariadb (也可通过 VAN_NAV_DB_DRIVER 设置)")
@@ -159,13 +159,26 @@ func firstNonEmpty(values ...string) string {
 func main() {
 	flag.Parse()
 
-	driver := firstNonEmpty(*dbDriver, os.Getenv("VAN_NAV_DB_DRIVER"), "sqlite")
-	dsn := firstNonEmpty(*dbDSN, os.Getenv("VAN_NAV_DB_DSN"), *dbPath)
+	cfg := database.Config{
+		Driver:               firstNonEmpty(*dbDriver, os.Getenv("VAN_NAV_DB_DRIVER")),
+		DSN:                  firstNonEmpty(*dbDSN, os.Getenv("VAN_NAV_DB_DSN")),
+		Cloud:                os.Getenv("VAN_NAV_CLOUD"),
+		InitialAdminPassword: os.Getenv("VAN_NAV_ADMIN_PASSWORD"),
+	}
+	if cfg.Cloud == "" && os.Getenv("VERCEL") == "1" {
+		cfg.Cloud = "vercel"
+	}
+	if cfg.Driver == "" && (cfg.Cloud == "vercel" || cfg.Cloud == "cloudflare") {
+		cfg.Driver = "mysql"
+	}
+	if drv, err := database.NormalizeDriver(cfg.Driver); err == nil && drv == database.DriverSQLite && cfg.DSN == "" {
+		cfg.DSN = *dbPath
+	}
 	if ap := firstNonEmpty(*adminPath, os.Getenv("VAN_NAV_ADMIN_PATH")); ap != "" {
 		service.SetAdminPathOverride(ap)
 	}
 
-	if err := database.InitDBWithConfig(database.Config{Driver: driver, DSN: dsn}); err != nil {
+	if err := database.InitDBWithConfig(cfg); err != nil {
 		logger.LogError("数据库初始化失败: %v", err)
 		os.Exit(1)
 	}

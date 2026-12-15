@@ -78,12 +78,12 @@ func normalizeShortCode(code string) (string, error) {
 	return code, nil
 }
 
-func ensureUniqueShortCode(code string, excludeToolId int) error {
+func ensureUniqueShortCode(tx *sql.Tx, code string, excludeToolId int) error {
 	if code == "" {
 		return nil
 	}
 	var existingId int
-	err := database.DB.QueryRow(
+	err := tx.QueryRow(
 		"SELECT `id` FROM `nav_table` WHERE LOWER(`shortCode`) = LOWER(?) AND `id` != ? LIMIT 1",
 		code, excludeToolId,
 	).Scan(&existingId)
@@ -121,11 +121,20 @@ func resolveToolCategory(catelogName string, catelogId *int) (string, int) {
 }
 
 func ImportTools(data []types.Tool) error {
-	rev := NextSyncRevision()
+	// Resolve categories before taking the single SQLite connection.
+	names := make([]string, len(data))
+	ids := make([]int, len(data))
+	for i, v := range data {
+		names[i], ids[i] = resolveToolCategory(v.Catelog, v.CatelogId)
+	}
+	tx, rev, err := beginRevision()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	now := NowUTC()
-
-	for _, v := range data {
-		catName, catId := resolveToolCategory(v.Catelog, v.CatelogId)
+	for i, v := range data {
+		catName, catId := names[i], ids[i]
 		syncUuid := strings.TrimSpace(v.SyncUuid)
 		if syncUuid == "" {
 			syncUuid = uuid.NewString()
@@ -139,9 +148,9 @@ func ImportTools(data []types.Tool) error {
 
 		if v.Id > 0 {
 			var exists int
-			err := database.DB.QueryRow("SELECT 1 FROM `nav_table` WHERE `id` = ? LIMIT 1", v.Id).Scan(&exists)
+			err := tx.QueryRow("SELECT 1 FROM `nav_table` WHERE `id` = ? LIMIT 1", v.Id).Scan(&exists)
 			if err == nil && exists == 1 {
-				_, err = database.DB.Exec(
+				_, err = tx.Exec(
 					"UPDATE `nav_table` SET `name` = ?, `catelog` = ?, `catelogId` = ?, `tags` = ?, `url` = ?, `internalUrl` = ?, `logo` = ?, `desc` = ?, `sort` = ?, `hide` = ?, `shortCode` = ?, `openMode` = ?, `updatedAt` = ?, `revision` = ? WHERE `id` = ?",
 					v.Name, catName, catId, tagsJSON, v.Url, v.InternalUrl, v.Logo, v.Desc, v.Sort, v.Hide, shortCode, openMode, now, rev, v.Id,
 				)
@@ -150,7 +159,7 @@ func ImportTools(data []types.Tool) error {
 				}
 				continue
 			}
-			_, err = database.DB.Exec(
+			_, err = tx.Exec(
 				"INSERT INTO `nav_table` (`id`, `name`, `catelog`, `catelogId`, `tags`, `url`, `internalUrl`, `logo`, `desc`, `sort`, `hide`, `shortCode`, `openMode`, `syncUuid`, `updatedAt`, `revision`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 				v.Id, v.Name, catName, catId, tagsJSON, v.Url, v.InternalUrl, v.Logo, v.Desc, v.Sort, v.Hide, shortCode, openMode, syncUuid, now, rev,
 			)
@@ -158,7 +167,7 @@ func ImportTools(data []types.Tool) error {
 				return err
 			}
 		} else {
-			_, err := database.DB.Exec(
+			_, err = tx.Exec(
 				"INSERT INTO `nav_table` (`name`, `catelog`, `catelogId`, `tags`, `url`, `internalUrl`, `logo`, `desc`, `sort`, `hide`, `shortCode`, `openMode`, `syncUuid`, `updatedAt`, `revision`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 				v.Name, catName, catId, tagsJSON, v.Url, v.InternalUrl, v.Logo, v.Desc, v.Sort, v.Hide, shortCode, openMode, syncUuid, now, rev,
 			)
@@ -168,6 +177,9 @@ func ImportTools(data []types.Tool) error {
 		}
 	}
 
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	// Async bounded logo caching
 	go func(items []types.Tool) {
 		for _, v := range items {
@@ -193,17 +205,21 @@ func UpdateTool(data types.UpdateToolDto) error {
 	if err != nil {
 		return err
 	}
-	if err := ensureUniqueShortCode(shortCode, data.Id); err != nil {
-		return err
-	}
-
 	catName, catId := resolveToolCategory(data.Catelog, data.CatelogId)
 	openMode := normalizeOpenMode(data.OpenMode)
 	tagsJSON := encodeTags(data.Tags)
-	rev := NextSyncRevision()
+	tx, rev, err := beginRevision()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := ensureUniqueShortCode(tx, shortCode, data.Id); err != nil {
+		return err
+	}
+
 	now := NowUTC()
 
-	res, err := database.DB.Exec(
+	res, err := tx.Exec(
 		"UPDATE `nav_table` SET `name` = ?, `url` = ?, `internalUrl` = ?, `logo` = ?, `catelog` = ?, `catelogId` = ?, `tags` = ?, `desc` = ?, `sort` = ?, `hide` = ?, `shortCode` = ?, `openMode` = ?, `updatedAt` = ?, `revision` = ? WHERE `id` = ?",
 		data.Name, data.Url, data.InternalUrl, data.Logo, catName, catId, tagsJSON, data.Desc, data.Sort, data.Hide, shortCode, openMode, now, rev, data.Id,
 	)
@@ -212,6 +228,9 @@ func UpdateTool(data types.UpdateToolDto) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return sql.ErrNoRows
+	}
+	if err = tx.Commit(); err != nil {
+		return err
 	}
 	if strings.HasPrefix(data.Logo, "http://") || strings.HasPrefix(data.Logo, "https://") {
 		UpdateImgAsync(data.Logo)
@@ -230,10 +249,6 @@ func AddTool(data types.AddToolDto) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := ensureUniqueShortCode(shortCode, 0); err != nil {
-		return 0, err
-	}
-
 	catName, catId := resolveToolCategory(data.Catelog, data.CatelogId)
 	openMode := normalizeOpenMode(data.OpenMode)
 	tagsJSON := encodeTags(data.Tags)
@@ -241,10 +256,28 @@ func AddTool(data types.AddToolDto) (int64, error) {
 	if syncUuid == "" {
 		syncUuid = uuid.NewString()
 	}
-	rev := NextSyncRevision()
+	tx, rev, err := beginRevision()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if data.SyncUuid != "" {
+		var existing int64
+		err = tx.QueryRow("SELECT `id` FROM `nav_table` WHERE `syncUuid`=? LIMIT 1", syncUuid).Scan(&existing)
+		if err == nil {
+			return existing, nil
+		}
+		if err != sql.ErrNoRows {
+			return 0, err
+		}
+	}
+	if err := ensureUniqueShortCode(tx, shortCode, 0); err != nil {
+		return 0, err
+	}
+
 	now := NowUTC()
 
-	res, err := database.DB.Exec(
+	res, err := tx.Exec(
 		"INSERT INTO `nav_table` (`name`, `url`, `internalUrl`, `logo`, `catelog`, `catelogId`, `tags`, `desc`, `sort`, `hide`, `shortCode`, `openMode`, `syncUuid`, `updatedAt`, `revision`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		data.Name, data.Url, data.InternalUrl, data.Logo, catName, catId, tagsJSON, data.Desc, data.Sort, data.Hide, shortCode, openMode, syncUuid, now, rev,
 	)
@@ -256,6 +289,9 @@ func AddTool(data types.AddToolDto) (int64, error) {
 		return 0, err
 	}
 
+	if err = tx.Commit(); err != nil {
+		return 0, err
+	}
 	logger.LogInfo("新增工具: %s (id=%d)", data.Name, id)
 
 	if strings.HasPrefix(data.Logo, "http://") || strings.HasPrefix(data.Logo, "https://") {
@@ -270,9 +306,16 @@ func DeleteTool(id int) error {
 		logo     sql.NullString
 		syncUuid sql.NullString
 	)
-	_ = database.DB.QueryRow("SELECT COALESCE(`logo`, ''), COALESCE(`syncUuid`, '') FROM `nav_table` WHERE `id` = ?", id).Scan(&logo, &syncUuid)
+	tx, rev, err := beginRevision()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = tx.QueryRow("SELECT COALESCE(`logo`, ''), COALESCE(`syncUuid`, '') FROM `nav_table` WHERE `id` = ?", id).Scan(&logo, &syncUuid); err != nil {
+		return err
+	}
 
-	res, err := database.DB.Exec("DELETE FROM `nav_table` WHERE `id` = ?", id)
+	res, err := tx.Exec("DELETE FROM `nav_table` WHERE `id` = ?", id)
 	if err != nil {
 		return err
 	}
@@ -280,9 +323,12 @@ func DeleteTool(id int) error {
 		return sql.ErrNoRows
 	}
 
-	rev := NextSyncRevision()
-	RecordTombstone("tool", syncUuid.String, rev)
-
+	if err = recordTombstone(tx, "tool", syncUuid.String, rev); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
 	if logo.String != "" {
 		var stillUsed int
 		if err := database.DB.QueryRow("SELECT COUNT(*) FROM `nav_table` WHERE `logo` = ?", logo.String).Scan(&stillUsed); err == nil && stillUsed == 0 {
@@ -485,13 +531,12 @@ func UpdateToolIcon(id int64, logo string) {
 }
 
 func UpdateToolsSort(updates []types.UpdateToolsSortDto) error {
-	rev := NextSyncRevision()
-	now := NowUTC()
-
-	tx, err := database.DB.Begin()
+	tx, rev, err := beginRevision()
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback()
+	now := NowUTC()
 	stmt, err := tx.Prepare("UPDATE `nav_table` SET `sort` = ?, `updatedAt` = ?, `revision` = ? WHERE `id` = ?")
 	if err != nil {
 		_ = tx.Rollback()

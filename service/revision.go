@@ -1,15 +1,13 @@
 package service
 
 import (
+	"database/sql"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/mereith/nav/database"
 	"github.com/mereith/nav/types"
 )
-
-var syncRevMu sync.Mutex
 
 func NowUTC() string {
 	return time.Now().UTC().Format(time.RFC3339)
@@ -27,22 +25,31 @@ func CurrentSyncRevision() int64 {
 	return v
 }
 
-func NextSyncRevision() int64 {
-	syncRevMu.Lock()
-	defer syncRevMu.Unlock()
-	next := CurrentSyncRevision() + 1
-	_ = database.UpsertMeta("sync_revision", strconv.FormatInt(next, 10))
-	return next
+// The revision row is the first write in every transaction. InnoDB locks it
+// across processes until the change and its tombstone are both visible.
+func beginRevision() (*sql.Tx, int64, error) {
+	tx, err := database.DB.Begin()
+	if err != nil {
+		return nil, 0, err
+	}
+	if _, err = tx.Exec("UPDATE `nav_meta` SET `value`=`value`+1 WHERE `key`='sync_revision'"); err != nil {
+		tx.Rollback()
+		return nil, 0, err
+	}
+	var rev int64
+	if err = tx.QueryRow("SELECT `value` FROM `nav_meta` WHERE `key`='sync_revision'").Scan(&rev); err != nil {
+		tx.Rollback()
+		return nil, 0, err
+	}
+	return tx, rev, nil
 }
 
-func RecordTombstone(entityType, syncUuid string, revision int64) {
+func recordTombstone(tx *sql.Tx, entityType, syncUuid string, revision int64) error {
 	if syncUuid == "" {
-		return
+		return nil
 	}
-	_, _ = database.DB.Exec(
-		"INSERT INTO `nav_sync_tombstone` (`entityType`, `syncUuid`, `deletedAt`, `revision`) VALUES (?, ?, ?, ?)",
-		entityType, syncUuid, NowUTC(), revision,
-	)
+	_, err := tx.Exec("INSERT INTO `nav_sync_tombstone` (`entityType`, `syncUuid`, `deletedAt`, `revision`) VALUES (?, ?, ?, ?)", entityType, syncUuid, NowUTC(), revision)
+	return err
 }
 
 func GetTombstonesSince(sinceRev int64) []types.SyncTombstone {

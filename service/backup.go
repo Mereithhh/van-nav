@@ -90,21 +90,11 @@ func RestoreFullBackup(backup types.SiteBackup) (types.SiteRestoreResult, error)
 
 	// A restore is one sync revision. Never re-enter the global DB from inside
 	// this transaction (SQLite can have just one connection).
-	syncRevMu.Lock()
-	defer syncRevMu.Unlock()
-	tx, err := database.DB.Begin()
+	tx, rev, err := beginRevision()
 	if err != nil {
 		return res, err
 	}
 	defer tx.Rollback()
-	var rev int64
-	if err = tx.QueryRow("SELECT `value` FROM `nav_meta` WHERE `key` = 'sync_revision'").Scan(&rev); err != nil {
-		return res, err
-	}
-	rev++
-	if _, err = tx.Exec("UPDATE `nav_meta` SET `value`=? WHERE `key` = 'sync_revision'", rev); err != nil {
-		return res, err
-	}
 	if err = updateSetting(tx, backup.Setting); err != nil {
 		return res, err
 	}

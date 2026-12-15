@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
+	"github.com/go-sql-driver/mysql"
 
 	"github.com/mereith/nav/logger"
 	"github.com/mereith/nav/utils"
@@ -16,8 +16,10 @@ import (
 var DB *sql.DB
 
 type Config struct {
-	Driver string
-	DSN    string
+	Driver               string
+	DSN                  string
+	Cloud                string
+	InitialAdminPassword string
 }
 
 func InitDB() {
@@ -39,6 +41,9 @@ func InitDBWithConfig(cfg Config) error {
 	if err != nil {
 		return err
 	}
+	if err := cfg.validate(drv); err != nil {
+		return err
+	}
 	activeDriver = drv
 
 	var db *sql.DB
@@ -47,17 +52,19 @@ func InitDBWithConfig(cfg Config) error {
 		if dsn == "" {
 			return fmt.Errorf("mysql/mariadb driver requires a non-empty --db-dsn or VAN_NAV_DB_DSN")
 		}
-		if !strings.Contains(dsn, "parseTime=") {
-			sep := "?"
-			if strings.Contains(dsn, "?") {
-				sep = "&"
-			}
-			dsn = dsn + sep + "parseTime=true&charset=utf8mb4"
+		mc, err := mysql.ParseDSN(dsn)
+		if err != nil || mc.DBName == "" {
+			return fmt.Errorf("invalid MySQL DSN, specify a database name")
 		}
-		db, err = sql.Open("mysql", dsn)
+		mc.ParseTime = true
+		if mc.Timeout == 0 {
+			mc.Timeout = 10 * time.Second
+		}
+		connector, err := mysql.NewConnector(mc)
 		if err != nil {
-			return fmt.Errorf("open mysql: %w", err)
+			return fmt.Errorf("invalid MySQL connection options")
 		}
+		db = sql.OpenDB(connector)
 		db.SetMaxOpenConns(16)
 		db.SetMaxIdleConns(4)
 		db.SetConnMaxLifetime(5 * time.Minute)
@@ -91,24 +98,10 @@ func InitDBWithConfig(cfg Config) error {
 		_, _ = DB.Exec(`PRAGMA busy_timeout=5000;`)
 	}
 
-	if err := createTables(drv); err != nil {
+	if err := initializeSchema(cfg, drv); err != nil {
+		_ = db.Close()
 		return err
 	}
-
-	if err := ensureV3Columns(); err != nil {
-		return err
-	}
-
-	if err := runIdempotentMigrations(); err != nil {
-		return err
-	}
-
-	if err := seedDefaults(); err != nil {
-		return err
-	}
-
-	// Clean up any blank category rows
-	_, _ = DB.Exec("DELETE FROM `nav_catelog` WHERE `name` IS NULL OR TRIM(`name`) = ''")
 
 	// Persist JWT secret in nav_meta so logins survive restarts
 	secret, err := GetOrCreateMeta("jwt_secret", utils.RandomJWTKey)
@@ -279,14 +272,42 @@ func ensureV3Columns() error {
 	return nil
 }
 
-func seedDefaults() error {
+func migrateAndSeed(cfg Config, drv Driver) error {
+	if err := createTables(drv); err != nil {
+		return err
+	}
+
+	if err := ensureV3Columns(); err != nil {
+		return err
+	}
+
+	if err := runIdempotentMigrations(); err != nil {
+		return err
+	}
+
+	if err := seedDefaults(cfg.InitialAdminPassword); err != nil {
+		return err
+	}
+
+	// Clean up any blank category rows
+	if _, err := DB.Exec("DELETE FROM `nav_catelog` WHERE `name` IS NULL OR TRIM(`name`) = ''"); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func seedDefaults(password string) error {
 	// Seed default admin user if empty
 	var userCount int
 	if err := DB.QueryRow("SELECT COUNT(*) FROM `nav_user`").Scan(&userCount); err != nil {
 		return err
 	}
 	if userCount == 0 {
-		hashedPwd, err := utils.HashPassword("admin")
+		if password == "" {
+			password = "admin"
+		}
+		hashedPwd, err := utils.HashPassword(password)
 		if err != nil {
 			return fmt.Errorf("hash default password: %w", err)
 		}

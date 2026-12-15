@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/mereith/nav/database"
+
 	"github.com/mereith/nav/types"
 )
 
@@ -84,6 +84,7 @@ func PushSync(req types.SyncPushRequestDto) (types.SyncPushResponse, error) {
 	}
 
 	// Pass 1a: Create or update categories (without parent first if parent isn't created yet)
+	applied := map[string]bool{}
 	for _, m := range req.Catelogs {
 		su := strings.TrimSpace(m.SyncUuid)
 		if su == "" {
@@ -129,6 +130,7 @@ func PushSync(req types.SyncPushRequestDto) (types.SyncPushResponse, error) {
 			})
 			if addErr == nil {
 				catUuidToId[su] = int(newId)
+				applied[su] = true
 				resp.AppliedCatelogs++
 			}
 			continue
@@ -166,6 +168,7 @@ func PushSync(req types.SyncPushRequestDto) (types.SyncPushResponse, error) {
 			Hide:     m.Hide,
 			SyncUuid: su,
 		}); updErr == nil {
+			applied[su] = true
 			resp.AppliedCatelogs++
 		}
 	}
@@ -177,8 +180,8 @@ func PushSync(req types.SyncPushRequestDto) (types.SyncPushResponse, error) {
 		}
 		cid, okChild := catUuidToId[m.SyncUuid]
 		pid, okParent := catUuidToId[*m.ParentSyncUuid]
-		if okChild && okParent && cid != pid && !wouldCreateCatelogCycle(cid, pid) {
-			_, _ = database.DB.Exec("UPDATE `nav_catelog` SET `parentId` = ? WHERE `id` = ?", pid, cid)
+		if applied[m.SyncUuid] && okChild && okParent && cid != pid {
+			_ = linkPendingParent(cid, pid, m.SyncUuid)
 		}
 	}
 
