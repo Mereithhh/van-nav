@@ -1,3 +1,4 @@
+import { ExtensionUpdate } from '../../lib/ExtensionUpdate.tsx';
 import { manualSync } from '../../lib/manualSync.ts';
 import { useEffect, useState } from 'react';
 import { CheckCircle2, ClipboardPaste, Compass, Plug, RefreshCw, CircleAlert } from 'lucide-react';
@@ -125,6 +126,15 @@ export default function App() {
         </div>
       </div>
 
+      <ExtensionUpdate busy={testing || syncing} />
+      {import.meta.env.CHROME && (
+        <p className="text-xs text-[var(--vn-fg-muted)]">
+          想在打开新标签页时看到书签？安装独立的
+          <a className="text-[var(--vn-accent)] underline mx-1" target="_blank" rel="noreferrer"
+            href="https://github.com/Mereithhh/van-nav/blob/master/docs/newtab.md">Van Nav 新标签页</a>
+          即可，原有同步设置会保留。
+        </p>
+      )}
       {notice && (
         <div
           role="status"

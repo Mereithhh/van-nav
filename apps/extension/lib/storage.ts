@@ -64,7 +64,7 @@ export async function getExtensionConfig(): Promise<ExtensionConfig> {
   return merged;
 }
 
-function validateServer(raw: string) {
+export function validateServer(raw: string) {
   if (!import.meta.env.CHROME) return;
   const url = new URL(raw);
   const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);

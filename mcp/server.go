@@ -9,13 +9,16 @@ import (
 	"os"
 
 	"github.com/gin-gonic/gin"
+	"github.com/mereith/nav/internal/release"
 	"github.com/mereith/nav/service"
 	"github.com/mereith/nav/types"
 )
 
+var ServerVersion = release.Current
+
 const (
-	ServerName      = "van-nav"
-	ServerVersion   = "3.0.0"
+	ServerName = "van-nav"
+
 	ProtocolVersion = "2025-03-26"
 )
 

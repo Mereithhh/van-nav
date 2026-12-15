@@ -152,6 +152,8 @@ func UpdateUserHandler(c *gin.Context) {
 }
 
 func GetAllHandler(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	revision := service.CurrentSyncRevision()
 	setting := service.GetSetting()
 	isLogin := utils.IsLogin(c)
 
@@ -187,6 +189,7 @@ func GetAllHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
+			"revision":     revision,
 			"tools":        tools,
 			"catelogs":     catelogs,
 			"tags":         service.GetAllTags(tools),

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.5.0] - 2026-12-16
+
+- 新增独立的 [Chrome 新标签页扩展](docs/newtab.md)，支持连接自建站点、拼音和标签检索、分类筛选、键盘打开书签。
+- 首页支持 `Alt+Shift+A` 进入后台。收藏扩展新增后台快捷按钮、Chrome 商店更新检查和就绪提示。
+- 书签和分类变化可在首页就地刷新。后台可检查稳定版，有新部署时提示刷新。可选接入 [HTTPS 部署回调](docs/updates.md)。
+
 ## [3.4.0] - 2026-12-16
 
 - 新增 [Render、Vercel 和 Cloudflare 快捷部署](docs/quick-deploy.md)。Render 使用 SQLite 持久磁盘，另两个模板要求外接 MySQL。

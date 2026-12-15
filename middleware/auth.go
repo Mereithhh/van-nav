@@ -41,6 +41,7 @@ func JWTMiddleware() gin.HandlerFunc {
 		}
 
 		if claims, ok := token.Claims.(jwt.MapClaims); ok {
+			c.Set("adminSession", claims["session"] == "admin")
 			c.Set("username", claims["name"])
 			c.Set("uid", claims["id"])
 			c.Next()

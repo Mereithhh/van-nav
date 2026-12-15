@@ -1,3 +1,4 @@
+import { revisionEvent, version } from '../components/LiveUpdates.tsx';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -184,6 +185,33 @@ export function HomePage() {
     api.getEnabledSearchEngines().then(setEngines).catch(() => {});
   }, [loadAll]);
 
+  // Update data in place. Keep focus, search, filters and any open editor.
+  useEffect(() => {
+    if (!payload || editingTool || loading) return;
+    let cancelled = false;
+    let pending = false;
+    const sync = async (event: Event) => {
+      const revision = (event as CustomEvent<number | undefined>).detail;
+      if (pending || (revision !== undefined && revision === payload.revision && payload.isLogin === isAuthenticated())) return;
+      pending = true;
+      try {
+        const data = await api.getPublicData();
+        if (cancelled) return;
+        if (data.authRequired) {
+          navigate('/login', {replace:true, state:{returnTo:'/'}});
+          return;
+        }
+        if (!data.setting || !Array.isArray(data.tools) || !Array.isArray(data.catelogs)) return;
+        setPayload(data);
+        setSelectedCatId(id => data.catelogs.some(c => c.id === id) ? id : null);
+        setSelectedTag(tag => tag && data.tags?.includes(tag) ? tag : null);
+      } catch { /* Retry on the next revision check. */ }
+      finally { pending = false; }
+    };
+    window.addEventListener(revisionEvent, sync);
+    return () => { cancelled = true; window.removeEventListener(revisionEvent, sync); };
+  }, [payload, editingTool, loading, navigate]);
+
   // Apply document title, favicon, and custom CSS
   useEffect(() => {
     if (!payload?.setting) return;
@@ -303,8 +331,10 @@ export function HomePage() {
   const effectiveJumpBlank = (setting?.hideToggleJumpTarget ? null : jumpBlankOverride) ?? (setting?.jumpTargetBlank !== false);
   const effectiveIconMode = siteConfig?.noImageMode ? 'none' : setting?.iconMode || 'cached';
   const compact = Boolean(siteConfig?.compactMode);
-  const loggedIn = Boolean(payload?.isLogin || isAuthenticated());
+  const loggedIn = Boolean(payload?.isLogin);
+  const showAdmin = Boolean(setting && !setting.hideAdmin);
   const adminHref = setting?.adminPath || getCachedAdminPath();
+  const adminTarget = loggedIn ? `${adminHref}/tools` : '/login';
   const containerWidthClass =
     setting?.layoutWidth === 'full'
       ? 'max-w-none'
@@ -409,6 +439,11 @@ export function HomePage() {
           target.tagName === 'SELECT' ||
           target.isContentEditable);
 
+      if (!inInput && showAdmin && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyA') {
+        e.preventDefault();
+        navigate(adminTarget);
+        return;
+      }
       if (target === searchInputRef.current && query.trim() && (e.metaKey || e.ctrlKey) && /^[1-9]$/.test(e.key)) {
         const idx = Number(e.key) - 1;
         const item = filteredTools[idx];
@@ -430,7 +465,7 @@ export function HomePage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editingTool, embedTarget, paletteOpen, filteredTools, presetPopoverOpen, query, openToolDirectly]);
+  }, [editingTool, embedTarget, paletteOpen, filteredTools, presetPopoverOpen, query, openToolDirectly, showAdmin, navigate, adminTarget]);
 
   const handleSearchEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter' || !query.trim() || e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -586,15 +621,16 @@ export function HomePage() {
         </Button>
       )}
 
-      {!setting?.hideAdmin && (
+      {showAdmin && (
         <Link
-          to={loggedIn ? `${adminHref}/tools` : '/login'}
-          aria-label={loggedIn ? '管理后台' : '登录'}
+          to={adminTarget}
+          title="进入管理后台 (Alt + Shift + A)" aria-keyshortcuts="Alt+Shift+A"
+          aria-label={loggedIn ? '管理后台' : '登录管理后台'}
           data-testid="admin-entry-link"
           className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium rounded-[var(--vn-radius-sm)] border border-[var(--vn-border)] bg-[var(--vn-surface)] text-[var(--vn-fg)] hover:bg-[var(--vn-surface-hover)] transition-colors"
         >
           <Settings className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">{loggedIn ? '管理后台' : '登录'}</span>
+          <span className="hidden sm:inline">{loggedIn ? '管理后台' : '登录后台'}</span>
         </Link>
       )}
     </div>
@@ -856,7 +892,7 @@ export function HomePage() {
               setSelectedTag(null);
               searchInputRef.current?.focus();
             }}>清除筛选</Button>
-          ) : loggedIn && (
+          ) : showAdmin && loggedIn && (
             <Link
               to={`${adminHref}/tools`}
               className="inline-flex items-center gap-1.5 text-xs text-[var(--vn-accent)] hover:underline"
@@ -1014,7 +1050,7 @@ export function HomePage() {
                 GitHub
               </a>
             )}
-            <Badge tone="neutral">v3.4</Badge>
+            <Badge tone="neutral">v{version}</Badge>
           </div>
         </div>
       </footer>
@@ -1032,7 +1068,7 @@ export function HomePage() {
             effectiveJumpBlank={effectiveJumpBlank}
             activePreset={preset}
             hideTheme={setting?.hideThemeSwitch}
-            hideAdmin={setting?.hideAdmin}
+            hideAdmin={!showAdmin}
             hideJump={setting?.hideToggleJumpTarget}
             iconMode={effectiveIconMode}
             faviconFallback={setting?.faviconFallback || 'letter'}
@@ -1043,7 +1079,7 @@ export function HomePage() {
             onToggleDark={toggleDark}
             onToggleNetwork={toggleNetworkMode}
             onToggleJumpBlank={toggleJumpBlank}
-            onGoAdmin={() => navigate(loggedIn ? `${adminHref}/tools` : '/login')}
+            onGoAdmin={() => navigate(adminTarget)}
             onClearFrequent={handleClearFrequent}
           />
         )}

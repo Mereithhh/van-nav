@@ -10,6 +10,7 @@ COPY design-systems/ ./design-systems/
 COPY packages/contracts/ ./packages/contracts/
 COPY packages/ui/ ./packages/ui/
 COPY apps/web/ ./apps/web/
+COPY internal/release/VERSION ./internal/release/VERSION
 RUN mkdir -p /app/public && pnpm --filter @van-nav/web build
 
 FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS binarybuilder

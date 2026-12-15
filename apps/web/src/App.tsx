@@ -1,3 +1,4 @@
+import { ChunkBoundary, LiveUpdates } from './components/LiveUpdates.tsx';
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ToastProvider } from './lib/toast.tsx';
@@ -69,7 +70,8 @@ export function App() {
   return (
     <ToastProvider>
       <BrowserRouter>
-        <DynamicAdminRouter />
+        <LiveUpdates />
+        <ChunkBoundary><DynamicAdminRouter /></ChunkBoundary>
       </BrowserRouter>
     </ToastProvider>
   );

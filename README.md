@@ -87,7 +87,15 @@ docker run -d --name tools -e VAN_NAV_ADMIN_PASSWORD --restart always \
 
 也可通过 `VAN_NAV_DB_DRIVER`、`VAN_NAV_DB_DSN`、`VAN_NAV_ADMIN_PATH` 和 `PORT` 配置。命令行参数优先。自托管不指定 `VAN_NAV_ADMIN_PASSWORD` 时，新库仍使用 `admin/admin`，请在开放公网前修改。
 
+## 更新与快捷入口
+
+- [设置 Chrome 主页和新标签页](docs/newtab.md) · [版本提示与在线更新](docs/updates.md)
+- 首页使用 `Alt+Shift+A` 或右上角按钮进入管理后台，已配对的扩展弹窗也提供后台快捷入口。
+- 导航首页自动同步最新书签。后端部署新版后会提示刷新，正在编辑时请先保存。
+
 ## 跨浏览器扩展安装与配对
+
+想把 Van Nav 用作 Chrome 新标签页，请下载独立的 `van-nav-newtab-版本号-chrome.zip`。收藏和同步功能请使用 `van-navextension-版本号-chrome.zip`。
 
 完整图文分步教程见 **[docs/extension-install.md](docs/extension-install.md)**（管理后台「书签导入与同步」页也已内置交互式分浏览器教程）：
 

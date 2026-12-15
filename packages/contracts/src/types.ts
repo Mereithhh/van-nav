@@ -129,6 +129,7 @@ export interface EmbedCheckResult {
 }
 
 export interface PublicDataPayload {
+  revision?: number;
   tools: Tool[];
   catelogs: Catelog[];
   tags: string[];

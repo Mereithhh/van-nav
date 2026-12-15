@@ -77,6 +77,8 @@ export async function startIsolatedVanNav(opts: { adminPath?: string } = {}): Pr
   }
 
   const proc: ChildProcess = spawn(bin, args, {
+    // Never contact GitHub or a deployment hook in tests.
+    env: { ...process.env, VAN_NAV_DISABLE_UPDATE_CHECK: '1', VAN_NAV_UPDATE_HOOK: '' },
     cwd: repoRoot,
     stdio: 'pipe',
   });

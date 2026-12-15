@@ -88,6 +88,7 @@ func SetupRouter() *gin.Engine {
 	api := router.Group("/api")
 	{
 		api.GET("/", handler.GetAllHandler)
+		api.GET("/version", handler.Version)
 		api.POST("/login", handler.LoginHandler)
 		api.GET("/logout", handler.LogoutHandler)
 		api.GET("/img", handler.GetLogoImgHandler)
@@ -97,6 +98,8 @@ func SetupRouter() *gin.Engine {
 		admin := api.Group("/admin")
 		admin.Use(middleware.JWTMiddleware())
 		{
+			admin.GET("/updates", handler.Updates)
+			admin.POST("/updates", handler.DeployUpdate)
 			admin.POST("/apiToken", handler.AddApiTokenHandler)
 			admin.DELETE("/apiToken/:id", handler.DeleteApiTokenHandler)
 			admin.GET("/all", handler.GetAdminAllDataHandler)

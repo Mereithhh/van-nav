@@ -1,6 +1,6 @@
 {
   "name": "@van-nav/extension",
-  "version": "3.0.0",
+  "version": "3.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,9 +9,10 @@
     "build": "wxt build",
     "build:firefox": "wxt build -b firefox",
     "build:safari": "wxt build -b safari",
-    "build:all": "wxt build && wxt build -b firefox && wxt build -b safari",
-    "zip": "wxt zip && wxt zip -b firefox",
-    "typecheck": "wxt prepare && tsc --noEmit"
+    "build:all": "wxt build && wxt build -b firefox && wxt build -b safari && pnpm run build:newtab",
+    "zip": "wxt zip && wxt zip -b firefox && VAN_NAV_NEWTAB=1 wxt zip -b chrome",
+    "typecheck": "wxt prepare && tsc --noEmit",
+    "build:newtab": "VAN_NAV_NEWTAB=1 wxt build -b chrome"
   },
   "dependencies": {
     "@van-nav/contracts": "workspace:*",

@@ -65,6 +65,7 @@ test('[P1] unpacked Chrome MV3 extension pairs with Van Nav and executes two-way
       const popup = await context.newPage();
       await popup.goto(`chrome-extension://${extId}/popup.html`);
       await popup.setViewportSize({ width: 380, height: 460 });
+      await expect(popup.getByTestId("ext-open-admin")).toBeVisible();
       await popup.getByLabel('标题').fill('Van Nav · 开源导航站');
       await popup.getByLabel('网址').fill('https://github.com/Mereithhh/van-nav');
       await popup.getByLabel(/标签/).fill('导航 开源 书签');

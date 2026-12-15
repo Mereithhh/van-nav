@@ -81,9 +81,10 @@ func ExtractToken(c *gin.Context) string {
 
 func SignJWT(user types.User) (string, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"name": user.Name,
-		"id":   user.Id,
-		"exp":  time.Now().Add(time.Hour * 24 * 30).Unix(),
+		"session": "admin",
+		"name":    user.Name,
+		"id":      user.Id,
+		"exp":     time.Now().Add(time.Hour * 24 * 30).Unix(),
 	})
 	return token.SignedString(getJWTSecret())
 }

@@ -1,6 +1,9 @@
+import { adminURL } from '../../lib/adminURL.ts';
+import { ExtensionUpdate } from '../../lib/ExtensionUpdate.tsx';
 import { manualSync } from '../../lib/manualSync.ts';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  PanelsTopLeft,
   BookmarkPlus,
   CheckCircle2,
   FolderSync,
@@ -34,6 +37,7 @@ export default function App() {
   const [cfg, setCfg] = useState<ExtensionConfig | null>(null);
   const [tools, setTools] = useState<Tool[]>([]);
   const [catelogs, setCatelogs] = useState<Catelog[]>([]);
+  const [admin, setAdmin] = useState('');
   const [loading, setLoading] = useState(true);
   const [statusMsg, setStatusMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
@@ -78,6 +82,7 @@ export default function App() {
         if (loaded.baseUrl && loaded.token) {
           const client = createClientFromConfig(loaded);
           const all = await client.getAdminAll();
+          setAdmin(adminURL(loaded.baseUrl, all.setting.adminPath));
           setTools(all.tools || []);
           setCatelogs(all.catelogs || []);
 
@@ -192,6 +197,12 @@ export default function App() {
           </div>
         </div>
         <div className="flex items-center gap-1">
+          {admin && (
+            <Button size="sm" variant="outline" title="进入管理后台" data-testid="ext-open-admin"
+              onClick={() => browser.tabs.create({ url: admin })}>
+              <PanelsTopLeft className="size-3.5" />后台
+            </Button>
+          )}
           {cfg?.baseUrl && (
             <Button
               size="icon"
@@ -213,6 +224,7 @@ export default function App() {
           </Button>
         </div>
       </header>
+      <ExtensionUpdate compact busy={saving || syncing} />
 
       {loading ? (
         <p role="status" className="py-8 text-center text-sm">正在载入书签…</p>

@@ -19,6 +19,9 @@ function cleanStaleAssetsPlugin(): Plugin {
 }
 
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_VAN_NAV_VERSION': JSON.stringify(fs.readFileSync(path.resolve(__dirname, '../../internal/release/VERSION'), 'utf8').trim()),
+  },
   plugins: [cleanStaleAssetsPlugin(), react(), tailwindcss()],
   resolve: {
     alias: {

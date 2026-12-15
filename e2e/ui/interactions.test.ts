@@ -116,3 +116,49 @@ test.describe('phone touch interactions', () => {
     await expect(page.getByRole('status').first()).toBeVisible();
   });
 });
+
+test('[P0] live bookmarks preserve filters and admin shortcut respects hideAdmin', async ({ page, server }) => {
+  await server.client.addTool({ name: '同步样本一', url: 'https://first.example.org' });
+  await page.goto('/');
+  await expect(page.getByTestId('admin-entry-link')).toBeVisible();
+  const search = page.getByTestId('home-search-input');
+  await search.fill('同步样本');
+  await expect(page.getByTestId('tool-card')).toHaveCount(1);
+  await server.client.addTool({ name: '同步样本二', url: 'https://second.example.org' });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByTestId('tool-card')).toHaveCount(2);
+  await expect(search).toHaveValue('同步样本');
+  await search.blur();
+  await page.keyboard.press('Alt+Shift+a');
+  await expect(page).toHaveURL(/\/login$/);
+  const {setting} = await server.client.getAdminAll();
+  await server.client.updateSetting({...setting,hideAdmin:true});
+  await page.goto('/');
+  await expect(page.getByTestId('tool-card').filter({ hasText: '同步样本二' })).toBeVisible();
+  await expect(page.getByTestId('admin-entry-link')).toHaveCount(0);
+  await page.keyboard.press('Alt+Shift+a');
+  await expect(page).toHaveURL(/\/$/);
+  await server.client.updateSetting(setting);
+});
+
+test('[P0] published release and deployed update have separate non-destructive actions', async ({page}) => {
+  const current = (await (await page.request.get('/api/version')).json()).data.version;
+  await page.route('**/api/admin/updates*', route => route.fulfill({json:{success:true,data:{current, latest:'9.8.7',available:true}}}));
+  await page.goto('/login');
+  await page.getByTestId('login-password').fill('admin');
+  await page.getByTestId('login-submit').click();
+  await expect(page.getByText('发现新版本 v9.8.7')).toBeVisible();
+  await page.getByText('稍后提醒').click();
+  await expect(page.getByText('发现新版本 v9.8.7')).toHaveCount(0);
+  await page.getByTestId('admin-nav-settings').click();
+  await expect(page.getByText('检查更新')).toBeVisible();
+  const input = page.locator('#settings-main-form input[type=text],#settings-main-form input:not([type])').first();
+  await input.fill('未保存修改');
+  await page.route('**/api/version', route => route.fulfill({json:{success:true,data:{version:'9.8.7'}}}));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const deployment = page.getByTestId('deployment-ready');
+  await expect(deployment).toBeVisible();
+  await deployment.getByText('稍后').click();
+  await expect(deployment).toHaveCount(0);
+  await expect(input).toHaveValue('未保存修改');
+});

@@ -189,7 +189,10 @@ export function BookmarksSyncTab() {
                 开启右上角/左侧的 <strong>「开发者模式」</strong>，点击 <strong>「加载已解压的扩展程序」</strong>，选中解压后的目录。
               </li>
               <li>
-                点击上方「一键复制扩展配对 JSON」，打开插件设置页粘贴解析并点击「保存并测试连接」即可启用双向同步。
+                点击上方「一键复制扩展配对 JSON」，打开插件设置页粘贴解析并点击「保存并测试连接」。自动同步需另行开启。
+              </li>
+              <li>
+                要把导航设为 Chrome 主页，请另装 <a href="https://github.com/Mereithhh/van-nav/blob/master/docs/newtab.md" className="underline text-[var(--vn-accent)]" target="_blank" rel="noreferrer">Van Nav 新标签页</a>，填写站点地址即可。
               </li>
             </ol>
           )}

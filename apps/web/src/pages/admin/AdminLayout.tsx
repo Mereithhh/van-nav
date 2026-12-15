@@ -1,5 +1,6 @@
+import { ReleaseNotice } from '../../components/ReleaseNotice.tsx';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BookmarkCheck,
   Compass,
@@ -46,6 +47,7 @@ const NAV_ITEMS = [
 
 export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
   const [data, setData] = useState<AdminAllPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -161,6 +163,7 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
           </nav>
 
           <main className="flex-1 min-w-0 space-y-4">
+            {data && <ReleaseNotice settings={location.pathname.endsWith('/settings')} />}
             {data?.isDefaultPassword && (
               <div
                 data-testid="default-password-banner"

@@ -9,6 +9,8 @@ Van Nav 官方配套扩展支持 **Chrome、Edge、Brave、Arc、Vivaldi、Firef
 
 ## 第一步：下载扩展安装包
 
+如果要替换 Chrome 新标签页，请另装 [Van Nav 新标签页](newtab.md)。收藏与同步扩展不会改变 Chrome 的主页设置。
+
 前往 [GitHub Releases 最新版本](https://github.com/Mereithhh/van-nav/releases/latest) 下载对应浏览器的压缩包并解压到本地**固定目录**（注意：解压后的文件夹不要删除，浏览器会直接从该目录加载）：
 
 | 浏览器 | 下载文件 |

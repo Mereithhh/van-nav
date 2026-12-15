@@ -68,7 +68,13 @@ async function quickSaveTab(tab?: Browser.tabs.Tab, link?: { url: string; title?
 }
 
 export default defineBackground(() => {
+  if (import.meta.env.CHROME) {
+    browser.runtime.onUpdateAvailable.addListener(({ version }) => {
+      void browser.storage.local.set({ vn_pending_update: version });
+    });
+  }
   browser.runtime.onInstalled.addListener(() => {
+    void browser.storage.local.remove('vn_pending_update');
     browser.contextMenus.removeAll().then(() => {
       browser.contextMenus.create({
         id: 'vannav-save-page',

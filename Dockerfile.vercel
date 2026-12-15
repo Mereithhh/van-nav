@@ -1,5 +1,5 @@
 # Use the published binary and CA trust store without inheriting a local volume.
-FROM docker.io/mereith/van-nav:v3.4.0 AS release
+FROM docker.io/mereith/van-nav:v3.5.0 AS release
 FROM scratch
 COPY --from=release /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=release /app/nav /app/nav
