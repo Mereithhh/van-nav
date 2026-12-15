@@ -176,24 +176,6 @@ export default defineBackground(() => {
         .catch((err) => sendResponse({ ok: false, error: (err as Error).message }));
       return true;
     }
-    if (msg?.type === 'TEST_CONNECTION') {
-      getExtensionConfig()
-        .then(async (cfg) => {
-          const client = createClientFromConfig(cfg);
-          const all = await client.getAdminAll();
-          sendResponse({
-            ok: true,
-            data: {
-              title: all.setting?.title || 'Van Nav',
-              toolCount: all.tools?.length ?? 0,
-              catelogCount: all.catelogs?.length ?? 0,
-              revision: all.syncState?.revision ?? 1,
-            },
-          });
-        })
-        .catch((err) => sendResponse({ ok: false, error: (err as Error).message }));
-      return true;
-    }
     return false;
   });
 

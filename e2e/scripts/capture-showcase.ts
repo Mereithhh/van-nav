@@ -398,8 +398,9 @@ async function main() {
       const inputs = popPage.locator('form input');
       await inputs.nth(0).fill('Van Nav — 现代个人导航与书签同步');
       await inputs.nth(1).fill('https://github.com/Mereithhh/van-nav');
-      await inputs.nth(2).fill('vannav');
-      await inputs.nth(3).fill('导航, 开源, 书签同步');
+      await inputs.nth(2).fill('导航, 开源, 书签同步');
+      await popPage.locator('summary').click();
+      await inputs.nth(3).fill('vannav');
       await inputs.nth(4).fill('轻量单二进制个人导航站 + 跨浏览器双向书签同步');
       await popPage.waitForTimeout(150);
       await popPage.screenshot({ path: path.join(imagesDir, 'extension-popup.png'), animations: 'disabled' });

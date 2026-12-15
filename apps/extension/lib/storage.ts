@@ -82,7 +82,7 @@ export async function saveExtensionConfig(patch: Partial<ExtensionConfig>): Prom
     ...patch,
     baseUrl: patch.baseUrl !== undefined ? normalizeBaseUrl(patch.baseUrl) : current.baseUrl,
   };
-  if (next.baseUrl) validateServer(next.baseUrl);
+  if (patch.baseUrl !== undefined && next.baseUrl) validateServer(next.baseUrl);
   await browser.storage.local.set({ [CONFIG_KEY]: next });
   return next;
 }

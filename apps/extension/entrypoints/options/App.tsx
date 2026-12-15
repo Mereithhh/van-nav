@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, ClipboardPaste, Compass, Plug, RefreshCw, Save } from 'lucide-react';
+import { CheckCircle2, ClipboardPaste, Compass, Plug, RefreshCw, CircleAlert } from 'lucide-react';
 import type { ConflictPolicy, SyncDirection, ThemeMode } from '@van-nav/contracts';
 import { Button, Field, Input, Select, Switch, Textarea, cn } from '@van-nav/ui';
 import {
   applyExtensionTheme,
+  createClientFromConfig,
   getExtensionConfig,
   saveExtensionConfig,
   type ExtensionConfig,
@@ -12,6 +13,7 @@ import {
 export default function App() {
   const [cfg, setCfg] = useState<ExtensionConfig | null>(null);
   const [pairingJson, setPairingJson] = useState('');
+  const [autoSyncActive, setAutoSyncActive] = useState(false);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -19,9 +21,14 @@ export default function App() {
   useEffect(() => {
     getExtensionConfig().then((loaded) => {
       setCfg(loaded);
+      setAutoSyncActive(loaded.syncEnabled);
       applyExtensionTheme(loaded.themeMode, loaded.themePreset);
     });
   }, []);
+
+  useEffect(() => {
+    if (notice) document.querySelector('[role="status"]')?.scrollIntoView({ block: 'nearest' });
+  }, [notice]);
 
   if (!cfg) return null;
 
@@ -51,27 +58,30 @@ export default function App() {
     }
   };
 
+  const connect = async () => {
+    if (!cfg.baseUrl.trim() || !cfg.token.trim()) throw new Error('请填写服务地址和 API 令牌');
+    const candidate = { ...cfg, baseUrl: cfg.baseUrl.trim(), token: cfg.token.trim() };
+    const all = await createClientFromConfig(candidate).getAdminAll();
+    const saved = await saveExtensionConfig(candidate);
+    setCfg(saved);
+    setAutoSyncActive(saved.syncEnabled);
+    applyExtensionTheme(saved.themeMode, saved.themePreset);
+    return all;
+  };
+
   const handleSaveAndTest = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       setTesting(true);
       setNotice(null);
-      const saved = await saveExtensionConfig(cfg);
-      setCfg(saved);
-      applyExtensionTheme(saved.themeMode, saved.themePreset);
-
-      const res = (await browser.runtime.sendMessage({ type: 'TEST_CONNECTION' })) as {
-        ok: boolean;
-        data?: { title: string; toolCount: number; catelogCount: number; revision: number };
-        error?: string;
-      };
-      if (!res?.ok) throw new Error(res?.error || '连接失败');
+      const all = await connect();
       setNotice({
         ok: true,
-        text: `连接成功：${res.data?.title}（${res.data?.catelogCount} 个分类 · ${res.data?.toolCount} 条书签 · rev #${res.data?.revision}）`,
+        text: `连接成功，设置已保存 · ${all.setting?.title || 'Van Nav'} · ${all.catelogs?.length ?? 0} 个分类 · ${all.tools?.length ?? 0} 条书签`,
       });
     } catch (err) {
-      setNotice({ ok: false, text: `配对失败：${(err as Error).message}` });
+      const reason = (err as Error).message;
+      setNotice({ ok: false, text: '未保存。' + (reason === 'Failed to fetch' ? '无法连接，请检查地址、证书和网络。' : reason) });
     } finally {
       setTesting(false);
     }
@@ -80,7 +90,7 @@ export default function App() {
   const handleSyncNow = async () => {
     try {
       setSyncing(true);
-      await saveExtensionConfig(cfg);
+      await connect();
       const res = (await browser.runtime.sendMessage({ type: 'SYNC_NOW' })) as {
         ok: boolean;
         data?: { summaryText: string; revision: number };
@@ -106,15 +116,16 @@ export default function App() {
           <Compass className="h-5 w-5" />
         </div>
         <div>
-          <h1 className="text-lg font-semibold">Van Nav 跨浏览器扩展设置</h1>
+          <h1 className="text-lg font-semibold">Van Nav 扩展设置</h1>
           <p className="text-xs text-[var(--vn-fg-muted)]">
-            支持 Chrome / Edge / Brave / Arc / Firefox / Safari 书签双向增量同步与 Omnibox 检索
+            连接自己的导航站，选择要同步的书签文件夹。
           </p>
         </div>
       </div>
 
       {notice && (
         <div
+          role="status"
           data-testid="ext-options-notice"
           className={cn(
             'p-3.5 rounded-[var(--vn-radius-md)] text-sm flex items-center gap-2',
@@ -123,7 +134,7 @@ export default function App() {
               : 'bg-[var(--vn-danger-soft)] text-[var(--vn-danger)]',
           )}
         >
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          {notice.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <CircleAlert className="h-4 w-4 shrink-0" />}
           <span>{notice.text}</span>
         </div>
       )}
@@ -155,7 +166,7 @@ export default function App() {
         <section className="vn-surface p-5 space-y-4">
           <h2 className="text-sm font-semibold">服务连接配置</h2>
           <p className="text-xs text-[var(--vn-fg-muted)]">
-            令牌保存在本机。收藏和同步会将所选网页或同步目录内的书签发送到下方实例，其他人可能在实例上看到它们。
+            令牌保存在本机。收藏的网址、标题和同步文件夹中的书签会发送到下方实例，访客可能看到它们。右键收藏链接时，选中的文字可用作标题。
             <a className="underline" href="https://github.com/Mereithhh/van-nav/blob/master/docs/extension-privacy.md" target="_blank" rel="noreferrer">隐私政策</a>
           </p>
           <Field label="Van Nav 服务地址 (BaseURL) *" hint="例如 https://nav.example.com（请使用可信的 HTTPS 服务）">
@@ -182,9 +193,9 @@ export default function App() {
         <section className="vn-surface p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-semibold">浏览器书签同步引擎</h2>
+              <h2 className="text-sm font-semibold">自动同步</h2>
               <p className="text-xs text-[var(--vn-fg-muted)]">
-                将浏览器书签栏中指定目录与 Van Nav 多级分类树自动保持一致
+                关闭后仍可手动同步。首次同步前，请在弹窗中预览变更。
               </p>
             </div>
             <Switch
@@ -265,36 +276,44 @@ export default function App() {
           </div>
         </section>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="sticky bottom-0 bg-[var(--vn-bg)] border-t border-[var(--vn-border)] py-3 flex flex-wrap items-center justify-between gap-3">
           <Button
             type="button"
             variant="outline"
             loading={syncing}
+            disabled={testing}
             onClick={handleSyncNow}
           >
             <RefreshCw className="h-4 w-4" />
-            立即执行一次同步
+            保存并同步一次
           </Button>
           <div className="flex items-center gap-2">
+            {autoSyncActive && !cfg.syncEnabled && (
+              <Button
+                type="button"
+                disabled={testing || syncing}
+                onClick={async () => {
+                  try {
+                    await saveExtensionConfig({ syncEnabled: false });
+                    setAutoSyncActive(false);
+                    setNotice({ ok: true, text: '自动同步已关闭，其他改动尚未保存。' });
+                  } catch (err) {
+                    setNotice({ ok: false, text: (err as Error).message });
+                  }
+                }}
+              >
+                仅关闭自动同步
+              </Button>
+            )}
             <Button
               type="submit"
               variant="primary"
               loading={testing}
+              disabled={syncing}
               data-testid="ext-save-test-btn"
             >
               <Plug className="h-4 w-4" />
               保存并测试连接
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={async () => {
-                await saveExtensionConfig(cfg);
-                setNotice({ ok: true, text: '设置已保存' });
-              }}
-            >
-              <Save className="h-4 w-4" />
-              仅保存
             </Button>
           </div>
         </div>

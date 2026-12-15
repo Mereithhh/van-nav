@@ -11,12 +11,12 @@ test('[P1] unpacked Chrome MV3 extension pairs with Van Nav and executes two-way
 
   try {
     // Seed server data & create an API Token
-    const cat = await server.client.addCatelog({ name: '扩展同步测试', sort: 1 });
+    const cat = await server.client.addCatelog({ name: '项目文档', sort: 1 });
     await server.client.addTool({
       name: 'Van Nav Docs',
       url: 'https://docs.vannav.example.com',
       catelogId: cat.id,
-      catelog: '扩展同步测试',
+      catelog: '项目文档',
       tags: ['sync'],
     });
     const tokenRes = await server.client.addApiToken('e2e-ext');
@@ -24,6 +24,7 @@ test('[P1] unpacked Chrome MV3 extension pairs with Van Nav and executes two-way
 
     const context = await chromium.launchPersistentContext(userDataDir, {
       channel: 'chromium',
+      deviceScaleFactor: 2,
       headless: true,
       args: [
         `--disable-extensions-except=${extPath}`,
@@ -55,16 +56,41 @@ test('[P1] unpacked Chrome MV3 extension pairs with Van Nav and executes two-way
 
       await expect(page.getByTestId('ext-options-notice')).toContainText('连接成功');
 
+      // A failed re-pairing must leave the working connection intact.
+      await page.getByTestId('ext-input-token').fill('invalid-test-token');
+      await page.getByTestId('ext-save-test-btn').click();
+      await expect(page.getByTestId('ext-options-notice')).toContainText('未保存');
+
       // Open Popup & trigger two-way sync
       const popup = await context.newPage();
       await popup.goto(`chrome-extension://${extId}/popup.html`);
+      await popup.setViewportSize({ width: 380, height: 460 });
+      await popup.getByLabel('标题').fill('Van Nav · 开源导航站');
+      await popup.getByLabel('网址').fill('https://github.com/Mereithhh/van-nav');
+      await popup.getByLabel(/标签/).fill('导航 开源 书签');
+      const capture = async (file: string) => {
+        if (process.env.VAN_NAV_CAPTURE_DIR) {
+          await popup.locator('#root').screenshot({
+            path: path.join(process.env.VAN_NAV_CAPTURE_DIR, file), animations: 'disabled',
+          });
+        }
+      };
+      await capture('popup.png');
+      await popup.getByTestId('ext-save-submit').click();
+      await expect(popup.getByTestId('ext-save-submit')).toBeDisabled();
+      await expect(popup.getByText(/已保存到/)).toBeVisible();
+      await popup.getByTestId('ext-tab-search').click();
+      const search = popup.getByLabel('搜索书签');
+      await search.fill('Van Nav');
+      await expect(popup.locator('#result-1')).toBeVisible();
+      await search.press('ArrowDown');
+      await expect(popup.locator('#result-1')).toHaveAttribute('aria-current', 'true');
+      await capture('search.png');
       await popup.getByTestId('ext-tab-sync').click();
       await popup.getByRole('button', { name: '预览变更' }).click();
       await expect(popup.getByText(/差异预览/)).toBeVisible();
-      if (process.env.VAN_NAV_CAPTURE_DIR) {
-        await popup.setViewportSize({ width: 380, height: 470 });
-        await popup.screenshot({ path: path.join(process.env.VAN_NAV_CAPTURE_DIR, 'sync.png'), fullPage: true });
-      }
+      await expect(popup.getByText('双向同步 · 最新修改优先')).toBeVisible();
+      await capture('sync.png');
       await popup.getByTestId('ext-sync-now-btn').click();
       await expect(popup.getByText(/同步完成/)).toBeVisible();
     } finally {

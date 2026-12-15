@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   BookmarkPlus,
+  CheckCircle2,
+  FolderSync,
+  ChevronRight,
   Compass,
   ExternalLink,
   RefreshCw,
@@ -13,6 +16,7 @@ import {
   flattenCatelogTree,
   type Catelog,
   type Tool,
+  type ReconcilePlan,
 } from '@van-nav/contracts';
 import { Badge, Button, Field, Input, Select, cn } from '@van-nav/ui';
 import {
@@ -47,7 +51,11 @@ export default function App() {
 
   // Sync state
   const [syncing, setSyncing] = useState(false);
-  const [previewText, setPreviewText] = useState('');
+  const [preview, setPreview] = useState<ReconcilePlan['summary']>();
+  const [selected, setSelected] = useState(0);
+  const [savedUrl, setSavedUrl] = useState('');
+  const duplicate = tools.find((tool) => tool.url === url.trim());
+  const alreadySaved = Boolean(url.trim() && (savedUrl === url.trim() || duplicate));
 
   const flatCats = useMemo(() => flattenCatelogTree(buildCatelogTree(catelogs)), [catelogs]);
 
@@ -60,7 +68,7 @@ export default function App() {
         applyExtensionTheme(loaded.themeMode, loaded.themePreset);
 
         const activeTab = (await browser.tabs.query({ active: true, currentWindow: true }))[0];
-        if (activeTab) {
+        if (activeTab?.url && /^https?:\/\//i.test(activeTab.url)) {
           setName(activeTab.title || '');
           setUrl(activeTab.url || '');
           setLogo(activeTab.favIconUrl || '');
@@ -71,8 +79,7 @@ export default function App() {
           const all = await client.getAdminAll();
           setTools(all.tools || []);
           setCatelogs(all.catelogs || []);
-          const flat = flattenCatelogTree(buildCatelogTree(all.catelogs || []));
-          if (flat[0]) setCatelogId(String(flat[0].id));
+
         }
       } catch (err) {
         setStatusMsg({ tone: 'err', text: (err as Error).message || '连接 Van Nav 失败' });
@@ -95,7 +102,11 @@ export default function App() {
 
   const handleSaveBookmark = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cfg?.baseUrl || !cfg?.token) return;
+    if (!cfg?.baseUrl || !cfg?.token || alreadySaved || saving) return;
+    if (!/^https?:\/\//i.test(url.trim()) || !name.trim()) {
+      setStatusMsg({ tone: 'err', text: '请填写标题和以 http 或 https 开头的网址' });
+      return;
+    }
     try {
       setSaving(true);
       setStatusMsg(null);
@@ -116,9 +127,10 @@ export default function App() {
         shortCode: shortCode.trim(),
         desc: desc.trim(),
       });
-      setStatusMsg({ tone: 'ok', text: '已成功保存到 Van Nav' });
-      const all = await client.getAdminAll();
-      setTools(all.tools || []);
+      setSavedUrl(url.trim());
+      setStatusMsg({ tone: 'ok', text: '已保存到「' + (selectedCat?.name || '快捷收藏') + '」' });
+      const all = await client.getAdminAll().catch(() => null);
+      if (all) setTools(all.tools || []);
     } catch (err) {
       setStatusMsg({ tone: 'err', text: (err as Error).message || '保存失败' });
     } finally {
@@ -129,17 +141,24 @@ export default function App() {
   const triggerSync = async (dryRun: boolean) => {
     try {
       setSyncing(true);
+      setPreview(undefined);
       setStatusMsg(null);
       const res = (await browser.runtime.sendMessage({
         type: dryRun ? 'SYNC_PREVIEW' : 'SYNC_NOW',
-      })) as { ok: boolean; data?: { summaryText: string; revision: number }; error?: string };
+      })) as { ok: boolean; data?: { summaryText: string; revision: number; plan: ReconcilePlan }; error?: string };
       if (!res?.ok) throw new Error(res?.error || '同步失败');
       if (dryRun) {
-        setPreviewText(res.data?.summaryText || '');
+        setPreview(res.data?.plan.summary);
       } else {
-        setPreviewText('');
         setStatusMsg({ tone: 'ok', text: `同步完成 (rev #${res.data?.revision})：${res.data?.summaryText}` });
         setCfg(await getExtensionConfig());
+        if (cfg) {
+          const all = await createClientFromConfig(cfg).getAdminAll().catch(() => null);
+          if (all) {
+            setTools(all.tools || []);
+            setCatelogs(all.catelogs || []);
+          }
+        }
       }
     } catch (err) {
       setStatusMsg({ tone: 'err', text: (err as Error).message });
@@ -151,16 +170,16 @@ export default function App() {
   const isConfigured = Boolean(cfg?.baseUrl && cfg?.token);
 
   return (
-    <div className="p-3.5 space-y-3 bg-[var(--vn-bg)] text-[var(--vn-fg)] min-h-[460px] flex flex-col">
+    <div className="p-4 space-y-4 bg-[var(--vn-bg)] text-[var(--vn-fg)] flex flex-col">
       {/* Header */}
       <header className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--vn-border)]">
-        <div className="flex items-center gap-2">
-          <div className="h-7 w-7 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] flex items-center justify-center">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="h-8 w-8 shrink-0 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] flex items-center justify-center">
             <Compass className="h-4 w-4" />
           </div>
-          <div>
-            <div className="text-sm font-semibold leading-none">Van Nav</div>
-            <div className="text-[10px] text-[var(--vn-fg-subtle)] mt-0.5">
+          <div className="min-w-0">
+            <div className="text-base font-semibold leading-none">Van Nav</div>
+            <div className="text-xs truncate text-[var(--vn-fg-muted)] mt-1">
               {isConfigured ? cfg!.baseUrl.replace(/^https?:\/\//, '') : '尚未配对服务'}
             </div>
           </div>
@@ -188,15 +207,17 @@ export default function App() {
         </div>
       </header>
 
-      {!isConfigured && !loading ? (
+      {loading ? (
+        <p role="status" className="py-8 text-center text-sm">正在载入书签…</p>
+      ) : !isConfigured ? (
         <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 p-4 vn-surface">
-          <p className="text-sm font-medium">首次使用请先配对你的 Van Nav</p>
+          <p className="text-sm font-medium">连接你的 Van Nav</p>
           <p className="text-xs text-[var(--vn-fg-muted)] leading-relaxed">
-            在 Van Nav 后台「书签导入与同步」页一键复制配对 JSON，粘贴即可完成连接，不再手动踩坑 BaseURL 与 Token。
+            打开管理后台的「书签导入与同步」，复制扩展配对 JSON，再到设置中粘贴并测试连接。
           </p>
           <Button variant="primary" onClick={() => browser.runtime.openOptionsPage()}>
             <Settings className="h-4 w-4" />
-            前往一键配对
+            打开配对设置
           </Button>
         </div>
       ) : (
@@ -214,9 +235,10 @@ export default function App() {
                 key={key}
                 type="button"
                 data-testid={`ext-tab-${key}`}
-                onClick={() => setTab(key)}
+                aria-pressed={tab === key}
+                onClick={() => { setTab(key); setStatusMsg(null); }}
                 className={cn(
-                  'flex items-center justify-center gap-1 py-1.5 rounded-[var(--vn-radius-sm)] transition-colors cursor-pointer',
+                  'flex items-center justify-center gap-1 py-2 vn-focus-ring rounded-[var(--vn-radius-sm)] transition-colors cursor-pointer',
                   tab === key
                     ? 'bg-[var(--vn-surface)] text-[var(--vn-accent)] font-medium shadow-[var(--vn-shadow-sm)]'
                     : 'text-[var(--vn-fg-muted)] hover:text-[var(--vn-fg)]',
@@ -229,7 +251,7 @@ export default function App() {
           </div>
 
           {statusMsg && (
-            <div
+            <div role="status"
               className={cn(
                 'px-3 py-2 rounded-[var(--vn-radius-sm)] text-xs',
                 statusMsg.tone === 'ok'
@@ -245,54 +267,51 @@ export default function App() {
           {tab === 'save' && (
             <form onSubmit={handleSaveBookmark} className="space-y-2.5 flex-1">
               <Field label="标题">
-                <Input value={name} onChange={(e) => setName(e.target.value)} required />
+                <Input value={name} placeholder="网页标题" onChange={(e) => setName(e.target.value)} required />
               </Field>
               <Field label="网址">
-                <Input value={url} onChange={(e) => setUrl(e.target.value)} required />
+                <Input type="url" value={url} placeholder="https://" onChange={(e) => {
+                  setUrl(e.target.value);
+                  setStatusMsg(null);
+                  setLogo('');
+                }} required />
               </Field>
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="多级分类">
-                  <Select value={catelogId} onChange={(e) => setCatelogId(e.target.value)}>
-                    <option value="">快捷收藏</option>
-                    {flatCats.map((c) => (
-                      <option key={c.id} value={String(c.id)}>
-                        {'— '.repeat(c.depth)}
-                        {c.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="自定义短链">
-                  <Input
-                    value={shortCode}
-                    onChange={(e) => setShortCode(e.target.value)}
-                    placeholder="可选 /s/slug"
-                  />
-                </Field>
-              </div>
-              <Field label="标签（逗号或空格分隔）">
-                <Input
-                  value={tagsRaw}
-                  onChange={(e) => setTagsRaw(e.target.value)}
-                  placeholder="例如：AI, 工具"
-                />
+              {duplicate && savedUrl !== url.trim() && (
+                <p className="text-xs text-[var(--vn-fg-muted)]" role="status">
+                  此网址已在「{duplicate.catelog || '未分类'}」中
+                </p>
+              )}
+              <Field label="保存到">
+                <Select value={catelogId} onChange={(e) => setCatelogId(e.target.value)}>
+                  <option value="">快捷收藏</option>
+                  {flatCats.map((c) => (
+                    <option key={c.id} value={String(c.id)}>
+                      {'— '.repeat(c.depth)}{c.name}
+                    </option>
+                  ))}
+                </Select>
               </Field>
-              <Field label="描述">
-                <Input
-                  value={desc}
-                  onChange={(e) => setDesc(e.target.value)}
-                  placeholder="可选备注"
-                />
+              <Field label="标签" hint="用空格或逗号分隔">
+                <Input value={tagsRaw} onChange={(e) => setTagsRaw(e.target.value)} placeholder="添加标签" />
               </Field>
-              <Button
-                type="submit"
-                variant="primary"
-                loading={saving}
-                data-testid="ext-save-submit"
-                className="w-full"
-              >
-                <BookmarkPlus className="h-4 w-4" />
-                保存到 Van Nav
+              <details className="group">
+                <summary className="flex items-center gap-1 cursor-pointer text-xs py-1 text-[var(--vn-fg-muted)]">
+                  <ChevronRight className="h-4 w-4 group-open:rotate-90" />
+                  短链和备注
+                </summary>
+                <div className="grid grid-cols-2 gap-2 pt-2">
+                  <Field label="自定义短链">
+                    <Input value={shortCode} onChange={(e) => setShortCode(e.target.value)} placeholder="短码" />
+                  </Field>
+                  <Field label="备注">
+                    <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="补充说明" />
+                  </Field>
+                </div>
+              </details>
+              <Button type="submit" variant="primary" loading={saving} disabled={alreadySaved}
+                data-testid="ext-save-submit" className="w-full">
+                {alreadySaved ? <CheckCircle2 className="h-4 w-4" /> : <BookmarkPlus className="h-4 w-4" />}
+                {alreadySaved ? '已收藏' : '保存到 Van Nav'}
               </Button>
             </form>
           )}
@@ -302,17 +321,33 @@ export default function App() {
             <div className="space-y-2.5 flex-1 flex flex-col">
               <Input
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                aria-label="搜索书签"
+                onChange={(e) => { setQuery(e.target.value); setSelected(0); }}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || !filteredTools.length) return;
+                  if (e.key === 'Enter') {
+                    const tool = filteredTools[selected];
+                    if (tool) browser.tabs.create({ url: tool.url });
+                  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    const count = filteredTools.length;
+                    const next = (selected + (e.key === 'ArrowDown' ? 1 : -1) + count) % count;
+                    setSelected(next);
+                    document.getElementById('result-' + next)?.scrollIntoView({ block: 'nearest' });
+                  }
+                }}
                 placeholder="输入名称、拼音首字母、标签或短链…"
                 autoFocus
               />
               <div className="flex-1 max-h-[300px] overflow-y-auto divide-y divide-[var(--vn-border)]/60 vn-surface">
-                {filteredTools.map((t) => (
+                {filteredTools.map((t, index) => (
                   <button
                     key={t.id}
+                    id={'result-' + index}
+                    aria-current={selected === index}
                     type="button"
                     onClick={() => browser.tabs.create({ url: t.url })}
-                    className="w-full px-3 py-2 text-left hover:bg-[var(--vn-bg-subtle)] cursor-pointer transition-colors"
+                    className="block w-full aria-[current=true]:bg-[var(--vn-accent-soft)] px-3 py-2 text-left hover:bg-[var(--vn-bg-subtle)] cursor-pointer transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium truncate">{t.name}</span>
@@ -324,64 +359,52 @@ export default function App() {
                   </button>
                 ))}
                 {filteredTools.length === 0 && (
-                  <div className="p-6 text-center text-xs text-[var(--vn-fg-muted)]">无匹配结果</div>
+                  <div className="p-6 text-center text-xs text-[var(--vn-fg-muted)]">{query ? '没有找到相关书签，试试名称或标签' : '还没有书签，先收藏一个网页'}</div>
                 )}
               </div>
             </div>
           )}
 
-          {/* Tab 3: Bookmark Sync */}
-          {tab === 'sync' && (
-            <div className="space-y-3 flex-1">
-              <div className="vn-surface p-3 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--vn-fg-muted)]">同步文件夹</span>
-                  <span className="font-medium vn-mono">{cfg?.syncRootFolderName || 'VanNav'}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--vn-fg-muted)]">同步模式</span>
-                  <Badge tone="accent">{cfg?.syncDirection}</Badge>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--vn-fg-muted)]">冲突策略</span>
-                  <Badge tone="neutral">{cfg?.conflictPolicy}</Badge>
-                </div>
-                {cfg?.lastSyncAt && (
-                  <div className="pt-1.5 border-t border-[var(--vn-border)] text-[11px] text-[var(--vn-fg-subtle)]">
-                    上次同步：{new Date(cfg.lastSyncAt).toLocaleString()} (rev #{cfg.lastSyncRevision})
-                    {cfg.lastSyncSummary && <div className="mt-0.5">{cfg.lastSyncSummary}</div>}
+          {tab === 'sync' && cfg && (
+            <div className="space-y-4 text-xs">
+              <div className="flex items-center gap-2">
+                <FolderSync className="w-5 h-5 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold text-sm truncate">书签栏 / {cfg.syncRootFolderName || 'VanNav'}</div>
+                  <div className="text-[var(--vn-fg-muted)] mt-1">
+                    {{bidirectional: '双向同步', push_only: '仅推送', pull_only: '仅拉取'}[cfg.syncDirection]}
+                    {' · '}
+                    {{newest_wins: '最新修改优先', server_wins: '服务端优先', client_wins: '浏览器优先', merge: '合并标签'}[cfg.conflictPolicy]}
                   </div>
-                )}
-              </div>
-
-              {previewText && (
-                <div className="p-2.5 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent-soft)] text-[var(--vn-accent)] text-xs">
-                  差异预览：{previewText}
                 </div>
+                <Button size="sm" variant="ghost" onClick={() => browser.runtime.openOptionsPage()}>调整</Button>
+              </div>
+              <div className="flex justify-between border-y border-[var(--vn-border)] py-3">
+                <span>自动同步</span>
+                <span>{!cfg.syncEnabled ? '已关闭' : cfg.syncIntervalMinutes ? '每 ' + cfg.syncIntervalMinutes + ' 分钟及书签变更时' : '书签变更时'}</span>
+              </div>
+              {preview ? (
+                <section aria-live="polite" className="space-y-2 tabular-nums">
+                  <h2 className="font-semibold text-sm">差异预览</h2>
+                  <div className="flex justify-between"><span>推送到 Van Nav</span><span>{preview.toPushFolders} 个文件夹 · {preview.toPushBookmarks} 条书签</span></div>
+                  <div className="flex justify-between"><span>拉取到浏览器</span><span>{preview.toPullFolders} 个文件夹 · {preview.toPullBookmarks} 条书签</span></div>
+                  <div className={cn('flex justify-between', (preview.toDeleteLocal || preview.toDeleteRemote) && 'text-[var(--vn-danger)] font-semibold')}>
+                    <span>将删除</span><span>本地 {preview.toDeleteLocal} 项 · 远程 {preview.toDeleteRemote} 项</span>
+                  </div>
+                </section>
+              ) : (
+                <p className="text-[var(--vn-fg-muted)] leading-relaxed">
+                  {cfg.lastSyncAt ? '上次同步于 ' + new Date(cfg.lastSyncAt).toLocaleString() : '尚未同步。先预览两端的变更，再决定是否同步。'}
+                </p>
               )}
-
               <div className="grid grid-cols-2 gap-2">
-                <Button
-                  variant="outline"
-                  loading={syncing}
-                  onClick={() => triggerSync(true)}
-                >
-                  预览变更
+                <Button disabled={syncing} onClick={() => triggerSync(true)}>
+                  {preview ? '刷新预览' : '预览变更'}
                 </Button>
-                <Button
-                  variant="primary"
-                  loading={syncing}
-                  data-testid="ext-sync-now-btn"
-                  onClick={() => triggerSync(false)}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  立即同步
+                <Button variant="primary" loading={syncing} data-testid="ext-sync-now-btn" onClick={() => triggerSync(false)}>
+                  {!syncing && <RefreshCw className="h-4 w-4" />}立即同步
                 </Button>
               </div>
-              <p className="text-[11px] text-[var(--vn-fg-subtle)]">
-                提示：地址栏输入 <code className="vn-mono">vn 关键词</code> 可直达任意书签；快捷键{' '}
-                <code className="vn-mono">Alt+Shift+V</code> 一键收藏当前页。
-              </p>
             </div>
           )}
         </>

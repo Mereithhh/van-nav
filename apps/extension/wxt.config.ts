@@ -9,7 +9,7 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: 'Van Nav — 智能导航与书签同步',
     description: '连接自建 Van Nav，一键收藏网页，在地址栏输入 vn 搜索，并在多台设备间同步指定文件夹内的书签。',
-    version: '3.3.1',
+    version: '3.3.2',
     // Chrome uses Van Nav's CORS support and grants activeTab on user gestures.
     permissions: [
       'storage', 'activeTab', 'bookmarks', 'contextMenus', 'alarms',
