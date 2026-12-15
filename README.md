@@ -2,6 +2,12 @@
 
 一个现代化、轻量、单二进制开箱即用的个人导航站与跨浏览器书签同步中枢。
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Mereithhh/van-nav)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FMereithhh%2Fvan-nav&env=VAN_NAV_DB_DSN,VAN_NAV_ADMIN_PASSWORD&envDescription=MySQL%20DSN%20and%20initial%20admin%20password%20%2812-72%20bytes%29%20for%20Van%20Nav&envLink=https%3A%2F%2Fgithub.com%2FMereithhh%2Fvan-nav%2Fblob%2Fmaster%2Fdocs%2Fquick-deploy.md)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Mereithhh/van-nav/tree/master/deploy/cloudflare)
+
+没有数据库可选 **Render**（付费持久磁盘）。**Vercel**（容器 Beta）和 **Cloudflare**（Workers 付费套餐）需自备 MySQL。请先看[部署指南](docs/quick-deploy.md)，再确认平台费用。
+
 ![PC 经典主题明暗预览](./images/pc_preview.png)
 
 核心能力：
@@ -43,10 +49,19 @@
 
 ## 快速部署
 
+### 云端快捷部署
+
+点击页首按钮，填写 `VAN_NAV_ADMIN_PASSWORD`，部署后在 `/admin` 使用 `admin` 登录。首次建库时使用此密码，重启不会重置。Vercel 和 Cloudflare 还需填写 `VAN_NAV_DB_DSN`。详见[配置示例和升级方式](docs/quick-deploy.md)。
+
 ### Docker（默认 SQLite）
 
+公网部署请先设置初始密码。下面的命令从当前终端环境传入密码。
+
 ```bash
-docker run -d --name tools --restart always \
+read -rs -p "Admin password (12-72 bytes): " VAN_NAV_ADMIN_PASSWORD
+export VAN_NAV_ADMIN_PASSWORD
+: "${VAN_NAV_ADMIN_PASSWORD:?请填写初始密码}"
+docker run -d --name tools -e VAN_NAV_ADMIN_PASSWORD --restart always \
   -p 6412:6412 \
   -v /path/to/your/data:/app/data \
   mereith/van-nav:latest
@@ -70,7 +85,7 @@ docker run -d --name tools --restart always \
   --admin-path /manage-x9k2
 ```
 
-也可通过环境变量配置：`VAN_NAV_DB_DRIVER`、`VAN_NAV_DB_DSN`、`VAN_NAV_ADMIN_PATH`。
+也可通过 `VAN_NAV_DB_DRIVER`、`VAN_NAV_DB_DSN`、`VAN_NAV_ADMIN_PATH` 和 `PORT` 配置。命令行参数优先。自托管不指定 `VAN_NAV_ADMIN_PASSWORD` 时，新库仍使用 `admin/admin`，请在开放公网前修改。
 
 ## 跨浏览器扩展安装与配对
 

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.4.0] - 2026-12-16
+
+- 新增 [Render、Vercel 和 Cloudflare 快捷部署](docs/quick-deploy.md)。Render 使用 SQLite 持久磁盘，另两个模板要求外接 MySQL。
+- 支持 `PORT` 和 `VAN_NAV_ADMIN_PASSWORD`。云端模板缺少必填项时停止启动，不覆盖已有管理员密码。
+- MySQL 多实例首次建库互斥，冷启动跳过已完成的迁移。书签、分类和删除记录与同步版本在同一事务提交。
+
 ## [3.3.3] - 2026-12-16
 
 - 首页和后台改善了手机布局、触屏操作、中文输入法、键盘导航、登录返回和加载失败重试。
