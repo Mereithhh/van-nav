@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Check, Download, Save, ShieldAlert, Upload } from 'lucide-react';
 import {
@@ -34,7 +34,7 @@ export function SettingsTab() {
   const keepSettingsDraft = useRef(false);
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!keepSettingsDraft.current) {
       if (data?.setting) setSetting(data.setting);
       if (data?.siteConfig) setSiteConfig(data.siteConfig);

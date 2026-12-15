@@ -1,5 +1,5 @@
 import { ReleaseNotice } from '../../components/ReleaseNotice.tsx';
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BookmarkCheck,
@@ -54,6 +54,9 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
   const [loadError, setLoadError] = useState('');
   const [resolvedDark, setResolvedDark] = useState(false);
 
+  // React Router changes the navigate callback between tabs. Fetch once on
+  // entry, then only on explicit refresh so a late read cannot replace a draft.
+  const initialRequested = useRef(false);
   const refresh = useCallback(async () => {
     try {
       setLoading(true);
@@ -84,7 +87,10 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
       navigate('/login', { replace: true, state: { returnTo: window.location.pathname + window.location.hash } });
       return;
     }
-    refresh();
+    if (!initialRequested.current) {
+      initialRequested.current = true;
+      void refresh();
+    }
   }, [navigate, refresh]);
 
   const toggleTheme = () => {

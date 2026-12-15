@@ -142,6 +142,11 @@ test('[P0] live bookmarks preserve filters and admin shortcut respects hideAdmin
 });
 
 test('[P0] published release and deployed update have separate non-destructive actions', async ({page}) => {
+  let loads = 0;
+  await page.route('**/api/admin/all', route => {
+    loads++;
+    return route.continue();
+  });
   const current = (await (await page.request.get('/api/version')).json()).data.version;
   await page.route('**/api/admin/updates*', route => route.fulfill({json:{success:true,data:{current, latest:'9.8.7',available:true}}}));
   await page.goto('/login');
@@ -161,4 +166,5 @@ test('[P0] published release and deployed update have separate non-destructive a
   await deployment.getByText('稍后').click();
   await expect(deployment).toHaveCount(0);
   await expect(input).toHaveValue('未保存修改');
+  expect(loads).toBe(1);
 });
