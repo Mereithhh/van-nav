@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Check, Download, Save, ShieldAlert, Upload } from 'lucide-react';
 import {
   buildCatelogTree,
@@ -11,7 +11,7 @@ import {
   type ThemeMode,
 } from '@van-nav/contracts';
 import { Button, Field, Input, Select, Switch, Textarea, cn } from '@van-nav/ui';
-import { api, setCachedAdminPath } from '../../../lib/api.ts';
+import { api, getCachedAdminPath } from '../../../lib/api.ts';
 import { DESIGN_PRESETS } from '../../../lib/presets.ts';
 import { applyThemeAttributes, clearPresetOverride, getSavedThemeMode } from '../../../lib/theme.ts';
 import { useToast } from '../../../lib/toast.tsx';
@@ -20,20 +20,26 @@ import { useAdminData } from '../AdminLayout.tsx';
 export function SettingsTab() {
   const { data, refresh } = useAdminData();
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
 
   const [setting, setSetting] = useState<Setting | null>(null);
   const [siteConfig, setSiteConfig] = useState<SiteConfig>({ id: 1, noImageMode: false, compactMode: false });
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [savingAccount, setSavingAccount] = useState(false);
   const [saving, setSaving] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const keepSettingsDraft = useRef(false);
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (data?.setting) setSetting(data.setting);
-    if (data?.siteConfig) setSiteConfig(data.siteConfig);
+    if (!keepSettingsDraft.current) {
+      if (data?.setting) setSetting(data.setting);
+      if (data?.siteConfig) setSiteConfig(data.siteConfig);
+    }
+    keepSettingsDraft.current = false;
     if (data?.user?.name) setUsername(data.user.name);
   }, [data]);
 
@@ -42,7 +48,23 @@ export function SettingsTab() {
     [data?.catelogs],
   );
 
+  useEffect(() => {
+    if (setting && location.hash === '#account-security') {
+      document.getElementById('account-security')?.scrollIntoView();
+    }
+  }, [location.key, location.hash, !!setting]);
+
   if (!setting) return null;
+
+  const hasChanges = JSON.stringify(setting) !== JSON.stringify(data?.setting) ||
+    JSON.stringify(siteConfig) !== JSON.stringify(data?.siteConfig);
+
+  const refreshSettings = async () => {
+    keepSettingsDraft.current = false;
+    await refresh();
+    const path = getCachedAdminPath();
+    if (path !== data?.setting?.adminPath) navigate(`${path}/settings`, { replace: true });
+  };
 
   const updateField = <K extends keyof Setting>(key: K, val: Setting[K]) => {
     setSetting((prev) => (prev ? { ...prev, [key]: val } : prev));
@@ -55,24 +77,24 @@ export function SettingsTab() {
 
   const handleSaveAll = async (e: React.FormEvent) => {
     e.preventDefault();
-    const prevAdminPath = data?.setting?.adminPath || '/admin';
+    let savedSetting = false;
     try {
       setSaving(true);
       await api.updateSetting(setting);
+      savedSetting = true;
       await api.updateSiteConfig(siteConfig);
       // Clear local preview override so the newly saved site default applies consistently on Home & Admin
       clearPresetOverride();
       applyThemeAttributes(getSavedThemeMode(setting.defaultTheme), setting.themePreset);
       toast.success('站点外观与系统设置已保存');
 
-      const nextAdminPath = setting.adminPath?.trim() || '/admin';
-      setCachedAdminPath(nextAdminPath);
-      await refresh();
-      if (nextAdminPath !== prevAdminPath) {
-        navigate(`${nextAdminPath}/settings`, { replace: true });
-      }
+      await refreshSettings();
     } catch (err) {
-      toast.error((err as Error).message || '保存设置失败');
+      if (savedSetting) {
+        toast.error('站点设置已保存，显示配置保存失败，请重试');
+      } else {
+        toast.error((err as Error).message || '保存设置失败');
+      }
     } finally {
       setSaving(false);
     }
@@ -108,13 +130,15 @@ export function SettingsTab() {
       const raw = JSON.parse(text) as SiteBackup | { data?: SiteBackup };
       const snapshot: SiteBackup =
         raw && typeof raw === 'object' && 'data' in raw && raw.data ? raw.data : (raw as SiteBackup);
-      if (!snapshot || !snapshot.version) {
-        toast.error('备份文件格式不正确（缺少 version 字段）');
+      if (snapshot?.version !== 1 || !snapshot.setting || !snapshot.siteConfig ||
+          !Array.isArray(snapshot.catelogs) || !Array.isArray(snapshot.tools) ||
+          !Array.isArray(snapshot.searchEngines)) {
+        toast.error('备份文件不完整或版本不支持，请选择整站导出的 JSON 文件');
         return;
       }
       if (
         !window.confirm(
-          `确认从备份还原？将覆盖当前分类（${snapshot.catelogs?.length ?? 0}）、书签（${snapshot.tools?.length ?? 0}）、搜索引擎与站点设置（管理员账号与 API Token 会保留）。`,
+          `确认覆盖当前站点？分类 ${data?.catelogs.length} → ${snapshot.catelogs.length}，书签 ${data?.tools.length} → ${snapshot.tools.length}。同时替换搜索引擎与站点设置（管理员账号与 API Token 会保留）。`,
         )
       ) {
         return;
@@ -124,7 +148,7 @@ export function SettingsTab() {
       toast.success(
         `整站还原完成：${res.catelogs} 分类 · ${res.tools} 书签 · ${res.searchEngines} 搜索引擎 · ${res.imgs} 图标`,
       );
-      await refresh();
+      await refreshSettings();
     } catch (err) {
       toast.error((err as Error).message || '还原备份失败');
     } finally {
@@ -139,16 +163,20 @@ export function SettingsTab() {
       return;
     }
     try {
+      setSavingAccount(true);
       await api.updateUser({
         id: data?.user?.id || 1,
         name: username.trim(),
-        password: password.trim(),
+        password,
       });
       setPassword('');
+      keepSettingsDraft.current = true;
       toast.success('管理员账号密码已更新');
       await refresh();
     } catch (err) {
       toast.error((err as Error).message || '更新账号失败');
+    } finally {
+      setSavingAccount(false);
     }
   };
 
@@ -189,6 +217,7 @@ export function SettingsTab() {
                 <button
                   key={p.id}
                   type="button"
+                  aria-pressed={active}
                   data-testid={`preset-card-${p.id}`}
                   onClick={() => previewPreset(p.id)}
                   className={cn(
@@ -340,7 +369,7 @@ export function SettingsTab() {
             <Field label="自定义管理后台路径" hint="修改后 /admin 将返回 404">
               <Input
                 data-testid="setting-admin-path"
-                value={setting.adminPath || '/admin'}
+                value={setting.adminPath ?? '/admin'}
                 onChange={(e) => updateField('adminPath', e.target.value)}
                 placeholder="/admin"
               />
@@ -428,6 +457,12 @@ export function SettingsTab() {
             </Field>
           </div>
         </section>
+        {hasChanges && (
+          <div className="sticky bottom-3 z-10 vn-surface shadow-[var(--vn-shadow-md)] p-3 flex flex-wrap gap-2 items-center justify-between">
+            <span className="text-xs text-[var(--vn-fg-muted)]">有未保存的设置</span>
+            <Button type="submit" variant="primary" loading={saving}>保存更改</Button>
+          </div>
+        )}
       </form>
 
       {/* 5. Full Site Backup & Restore */}
@@ -474,22 +509,22 @@ export function SettingsTab() {
       </section>
 
       {/* 6. Account password update */}
-      <form id="account-security" onSubmit={handleUpdateAccount} className="vn-surface p-5 space-y-4">
+      <form id="account-security" onSubmit={handleUpdateAccount} className="scroll-mt-20 vn-surface p-5 space-y-4">
         <h3 className="text-sm font-semibold">管理员账号与密码</h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
           <Field label="管理员用户名">
-            <Input value={username} onChange={(e) => setUsername(e.target.value)} required />
+            <Input autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
           </Field>
           <Field label="新密码">
             <Input
-              type="password"
+              type="password" autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="输入新密码"
               required
             />
           </Field>
-          <Button type="submit" variant="outline">
+          <Button type="submit" variant="outline" loading={savingAccount}>
             更新管理员凭据
           </Button>
         </div>

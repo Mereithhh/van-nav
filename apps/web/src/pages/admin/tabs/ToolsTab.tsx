@@ -12,13 +12,14 @@ import {
 } from 'lucide-react';
 import {
   DndContext,
+  KeyboardSensor,
   PointerSensor,
   closestCenter,
   useSensor,
   useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core';
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
   buildCatelogTree,
@@ -70,8 +71,8 @@ function SortableToolRow({
             type="button"
             {...attributes}
             {...listeners}
-            className="text-[var(--vn-fg-subtle)] hover:text-[var(--vn-fg)] cursor-grab"
-            aria-label="拖拽排序"
+            className="text-[var(--vn-fg-subtle)] hover:text-[var(--vn-fg)] touch-none cursor-grab"
+            aria-label={`拖拽排序 ${tool.name}`}
           >
             <GripVertical className="h-4 w-4" />
           </button>
@@ -93,9 +94,9 @@ function SortableToolRow({
             faviconFallback="letter"
             compact
           />
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="font-medium text-sm text-[var(--vn-fg)] truncate max-w-[200px]">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium text-sm text-[var(--vn-fg)] truncate max-w-full sm:max-w-[200px]">
                 {tool.name}
               </span>
               {!tool.url && tool.internalUrl && <Badge tone="success">仅内网</Badge>}
@@ -103,7 +104,7 @@ function SortableToolRow({
               {tool.shortCode && <Badge tone="accent">/s/{tool.shortCode}</Badge>}
               {tool.openMode === 'iframe' && <Badge tone="neutral">iframe</Badge>}
             </div>
-            <div className="text-xs text-[var(--vn-fg-subtle)] truncate max-w-[280px]">
+            <div className="text-xs text-[var(--vn-fg-subtle)] truncate max-w-full sm:max-w-[280px]">
               {tool.url || tool.internalUrl}
             </div>
           </div>
@@ -134,10 +135,10 @@ function SortableToolRow({
       </td>
       <td className="py-2.5 px-3 text-right whitespace-nowrap">
         <div className="inline-flex items-center gap-1">
-          <Button size="sm" variant="ghost" onClick={() => onEdit(tool)}>
+          <Button size="sm" variant="ghost" aria-label={`编辑工具 ${tool.name}`} onClick={() => onEdit(tool)}>
             <Pencil className="h-3.5 w-3.5" />
           </Button>
-          <Button size="sm" variant="danger" onClick={() => onDelete(tool)}>
+          <Button size="sm" variant="danger" aria-label={`删除工具 ${tool.name}`} onClick={() => onDelete(tool)}>
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -149,14 +150,18 @@ function SortableToolRow({
 export function ToolsTab() {
   const { data, refresh } = useAdminData();
   const toast = useToast();
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
 
   const [query, setQuery] = useState('');
   const [catFilter, setCatFilter] = useState('');
   const [tagFilter, setTagFilter] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Tool | null>(null);
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [deleting, setDeleting] = useState(false);
+  const [checkedIds, setSelectedIds] = useState<number[]>([]);
   const [checkingLinks, setCheckingLinks] = useState(false);
   const [checkTimeoutSec, setCheckTimeoutSec] = useState(15);
   const [refreshingLogos, setRefreshingLogos] = useState(false);
@@ -173,15 +178,20 @@ export function ToolsTab() {
   );
 
   const visibleTools = useMemo(() => {
+    const categoryName = flatCats.find((c) => String(c.id) === catFilter)?.name;
     return tools.filter((t) => {
-      if (catFilter && String(t.catelogId ?? '') !== catFilter && t.catelog !== catFilter) {
+      if (catFilter && (t.catelogId ? String(t.catelogId) !== catFilter : t.catelog !== categoryName)) {
         return false;
       }
       if (tagFilter && !(t.tags || []).includes(tagFilter)) return false;
       if (query.trim() && !matchTool(t, query)) return false;
       return true;
     });
-  }, [tools, catFilter, tagFilter, query]);
+  }, [tools, catFilter, tagFilter, query, flatCats]);
+
+  const visibleIds = useMemo(() => new Set(visibleTools.map((t) => t.id)), [visibleTools]);
+  const selectedIds = checkedIds.filter((id) => visibleIds.has(id));
+  const targetIds = selectedIds.length ? selectedIds : [...visibleIds];
 
   const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
@@ -192,7 +202,9 @@ export function ToolsTab() {
 
     const reordered = arrayMove(visibleTools, oldIndex, newIndex);
     try {
-      await api.updateToolsSort(reordered.map((t, idx) => ({ id: t.id, sort: idx + 1 })));
+      let cursor = 0;
+      const ordered = tools.map((t) => visibleIds.has(t.id) ? reordered[cursor++] : t);
+      await api.updateToolsSort(ordered.map((t, idx) => ({ id: t.id, sort: idx + 1 })));
       toast.success('已保存拖拽排序');
       await refresh();
     } catch (err) {
@@ -204,7 +216,7 @@ export function ToolsTab() {
     try {
       setCheckingLinks(true);
       const summary = await api.checkLinks({
-        toolIds: selectedIds.length > 0 ? selectedIds : undefined,
+        toolIds: targetIds,
         timeoutSeconds: checkTimeoutSec,
       });
       const next: Record<number, LinkCheckResult> = {};
@@ -231,7 +243,7 @@ export function ToolsTab() {
     try {
       setRefreshingLogos(true);
       const res = await api.refreshLogos({
-        toolIds: selectedIds.length > 0 ? selectedIds : undefined,
+        toolIds: targetIds,
         onlyMissing,
       });
       toast.success(
@@ -248,15 +260,21 @@ export function ToolsTab() {
   const handleBatchDelete = async () => {
     if (selectedIds.length === 0) return;
     if (!window.confirm(`确认删除已选中的 ${selectedIds.length} 个工具？`)) return;
+    let completed = 0;
+    setDeleting(true);
     try {
       for (const id of selectedIds) {
         await api.deleteTool(id);
+        completed++;
       }
       setSelectedIds([]);
       toast.success('批量删除完成');
-      await refresh();
     } catch (err) {
-      toast.error((err as Error).message || '批量删除失败');
+      setSelectedIds(selectedIds.slice(completed));
+      toast.error(`已删除 ${completed} / ${selectedIds.length} 项，操作已停止。${(err as Error).message}`);
+    } finally {
+      await refresh();
+      setDeleting(false);
     }
   };
 
@@ -275,6 +293,13 @@ export function ToolsTab() {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as Tool[];
+      if (!Array.isArray(parsed) || !parsed.length || parsed.some((t) =>
+        !t?.name?.trim() || !(t.url?.trim() || t.internalUrl?.trim()))) {
+        throw new Error('请选择有效的工具列表 JSON，每项需包含名称和网址');
+      }
+      const existing = new Set(tools.map((t) => t.id));
+      const replacements = parsed.filter((t) => existing.has(t.id)).length;
+      if (!window.confirm(`导入 ${parsed.length} 个工具，其中 ${replacements} 个会覆盖相同 ID 的现有工具。继续吗？`)) return;
       await api.importTools(parsed);
       toast.success(`成功导入 ${parsed.length} 条记录`);
       await refresh();
@@ -306,7 +331,7 @@ export function ToolsTab() {
               <option value="30">30s</option>
               <option value="60">60s</option>
             </Select>
-            <Button size="sm" variant="outline" loading={checkingLinks} onClick={handleCheckLinks}>
+            <Button size="sm" variant="outline" loading={checkingLinks} disabled={!targetIds.length} onClick={handleCheckLinks}>
               <Activity className="h-3.5 w-3.5" />
               检测死链
             </Button>
@@ -314,7 +339,7 @@ export function ToolsTab() {
           <Button
             size="sm"
             variant="outline"
-            loading={refreshingLogos}
+            loading={refreshingLogos} disabled={!targetIds.length}
             data-testid="refresh-logos-missing-btn"
             title="补全缺失或加载失败的图标（勾选则仅处理勾选项）"
             onClick={() => handleRefreshLogos(true)}
@@ -325,13 +350,13 @@ export function ToolsTab() {
           <Button
             size="sm"
             variant="ghost"
-            loading={refreshingLogos}
-            title="强制重新抓取全部或已选工具的图标"
+            loading={refreshingLogos} disabled={!targetIds.length}
+            title="重新抓取筛选结果或已选工具的图标"
             onClick={() => handleRefreshLogos(false)}
           >
-            全部重抓图标
+            重抓图标 ({targetIds.length})
           </Button>
-          <Button size="sm" variant="outline" onClick={handleExportJson}>
+          <Button size="sm" variant="outline" onClick={() => handleExportJson().catch(() => toast.error('导出工具失败'))}>
             <Download className="h-3.5 w-3.5" />
             导出 JSON
           </Button>
@@ -370,15 +395,16 @@ export function ToolsTab() {
           <Search className="h-4 w-4 text-[var(--vn-fg-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
           <Input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setSelectedIds([]); setQuery(e.target.value); }}
             placeholder="搜索名称、网址、标签、短链…"
             className="pl-9"
           />
         </div>
         <Select
+          aria-label="按分类筛选"
           value={catFilter}
-          onChange={(e) => setCatFilter(e.target.value)}
-          className="w-48"
+          onChange={(e) => { setSelectedIds([]); setCatFilter(e.target.value); }}
+          className="w-full sm:w-48"
         >
           <option value="">全部分类</option>
           {flatCats.map((c) => (
@@ -389,9 +415,10 @@ export function ToolsTab() {
           ))}
         </Select>
         <Select
+          aria-label="按标签筛选"
           value={tagFilter}
-          onChange={(e) => setTagFilter(e.target.value)}
-          className="w-40"
+          onChange={(e) => { setSelectedIds([]); setTagFilter(e.target.value); }}
+          className="w-full sm:w-40"
         >
           <option value="">全部标签</option>
           {tags.map((t) => (
@@ -400,8 +427,13 @@ export function ToolsTab() {
             </option>
           ))}
         </Select>
+        {(query || catFilter || tagFilter) && (
+          <Button size="sm" variant="ghost" onClick={() => {
+            setQuery(''); setCatFilter(''); setTagFilter(''); setSelectedIds([]);
+          }}>清除筛选 ({visibleIds.size}/{tools.length})</Button>
+        )}
         {selectedIds.length > 0 && (
-          <Button size="sm" variant="danger" onClick={handleBatchDelete}>
+          <Button size="sm" variant="danger" loading={deleting} onClick={handleBatchDelete}>
             <Trash2 className="h-3.5 w-3.5" />
             删除已选 ({selectedIds.length})
           </Button>
@@ -411,8 +443,8 @@ export function ToolsTab() {
       {/* Table */}
       <div className="vn-surface overflow-x-auto">
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-          <table className="w-full text-left border-collapse">
-            <thead>
+          <table className="vn-admin-table vn-tools w-full text-left border-collapse">
+            <thead className="whitespace-nowrap">
               <tr className="border-b border-[var(--vn-border)] text-xs text-[var(--vn-fg-subtle)] bg-[var(--vn-bg-subtle)]/50">
                 <th className="py-2.5 pl-3 pr-2 w-10">
                   <input
@@ -423,6 +455,8 @@ export function ToolsTab() {
                     onChange={(e) =>
                       setSelectedIds(e.target.checked ? visibleTools.map((t) => t.id) : [])
                     }
+                    disabled={!visibleIds.size || deleting}
+                    ref={(el) => { if (el) el.indeterminate = selectedIds.length > 0 && selectedIds.length < visibleIds.size; }}
                     aria-label="全选"
                   />
                 </th>
@@ -458,9 +492,13 @@ export function ToolsTab() {
                     }}
                     onDelete={async (t) => {
                       if (!window.confirm(`确认删除「${t.name}」？`)) return;
-                      await api.deleteTool(t.id);
-                      toast.success('已删除工具');
-                      await refresh();
+                      try {
+                        await api.deleteTool(t.id);
+                        toast.success('已删除工具');
+                        await refresh();
+                      } catch (err) {
+                        toast.error((err as Error).message || '操作失败，请重试');
+                      }
                     }}
                   />
                 ))}

@@ -190,3 +190,23 @@ describe('planBookmarkSync (three-way reconciliation)', () => {
     );
   });
 });
+
+it('keeps local items when the server omits them without a deletion record', () => {
+  const updatedAt = '2026-12-15T12:00:00Z';
+  const base = {
+    revision: 2,
+    folderHashes: { a: hashFolder('Docs', null, 0) },
+    toolHashes: { b: hashBookmark('Doc', 'https://example.org', 'a', 0) },
+  };
+  const plan = planBookmarkSync({
+    direction: 'bidirectional', conflictPolicy: 'newest_wins', base,
+    localFolders: [{ browserId: '1', syncUuid: 'a', name: 'Docs', parentSyncUuid: null, sort: 0, updatedAt }],
+    localBookmarks: [{ browserId: '2', syncUuid: 'b', name: 'Doc', url: 'https://example.org',
+      folderName: 'Docs', folderSyncUuid: 'a', sort: 0, updatedAt }],
+    remote: { revision: 3, serverTime: updatedAt, catelogs: [], tools: [], tombstones: [] },
+  });
+  expect(plan.localActions).toEqual([]);
+  expect(plan.pushCatelogs).toEqual([]);
+  expect(plan.pushTools).toEqual([]);
+  expect(plan.nextSnapshot).toEqual({ ...base, revision: 3 });
+});

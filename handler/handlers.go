@@ -256,7 +256,7 @@ func GetAdminAllDataHandler(c *gin.Context) {
 	username, _ := c.Get("username")
 	uid, _ := c.Get("uid")
 	primaryUser := service.GetFirstUser()
-	if username == "apiToken" || username == nil {
+	if username == "apiToken" || username == nil || uid == float64(primaryUser.Id) || uid == primaryUser.Id {
 		username = primaryUser.Name
 		uid = primaryUser.Id
 	}

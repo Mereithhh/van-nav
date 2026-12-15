@@ -96,8 +96,12 @@ export function BookmarksSyncTab() {
       null,
       2,
     );
-    await navigator.clipboard.writeText(pairing);
-    toast.success('已复制浏览器扩展配对配置，直接粘贴到 Van Nav 扩展设置即可');
+    try {
+      await navigator.clipboard.writeText(pairing);
+      toast.success('已复制浏览器扩展配对配置，直接粘贴到 Van Nav 扩展设置即可');
+    } catch (err) {
+      toast.error('复制失败，请检查剪贴板权限');
+    }
   };
 
   return (
@@ -113,7 +117,7 @@ export function BookmarksSyncTab() {
       <div className="vn-surface p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <RefreshCw className="h-4 w-4 text-[var(--vn-accent)]" />
               <h3 className="text-sm font-semibold">跨浏览器扩展安装教程与双向同步</h3>
               <Badge tone="accent">Revision #{data?.syncState?.revision ?? 1}</Badge>
@@ -267,6 +271,7 @@ export function BookmarksSyncTab() {
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
+              e.target.value = '';
               if (f) handleFile(f);
             }}
           />

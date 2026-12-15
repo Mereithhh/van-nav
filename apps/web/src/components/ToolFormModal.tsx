@@ -217,7 +217,7 @@ export function ToolFormModal({
                   onChange={(e) => {
                     setCatelogId(e.target.value);
                     const found = flatCats.find((c) => String(c.id) === e.target.value);
-                    if (found) setCatelogName(found.name);
+                    setCatelogName(found?.name ?? '');
                   }}
                 >
                   <option value="">未分类 / 顶级</option>
@@ -246,6 +246,7 @@ export function ToolFormModal({
                     onChange={(e) => setInlineNewCatName(e.target.value)}
                     placeholder={catelogId ? '新建子分类名称…' : '新建顶级分类名称…'}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       if (e.key === 'Enter') {
                         e.preventDefault();
                         handleInlineCreateCatelog();
@@ -307,6 +308,7 @@ export function ToolFormModal({
               value={tagDraft}
               onChange={(e) => setTagDraft(e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Enter' || e.key === ',') {
                   e.preventDefault();
                   addTagFromDraft();

@@ -1,3 +1,4 @@
+import { manualSync } from '../../lib/manualSync.ts';
 import { useEffect, useState } from 'react';
 import { CheckCircle2, ClipboardPaste, Compass, Plug, RefreshCw, CircleAlert } from 'lucide-react';
 import type { ConflictPolicy, SyncDirection, ThemeMode } from '@van-nav/contracts';
@@ -60,8 +61,13 @@ export default function App() {
 
   const connect = async () => {
     if (!cfg.baseUrl.trim() || !cfg.token.trim()) throw new Error('请填写服务地址和 API 令牌');
-    const candidate = { ...cfg, baseUrl: cfg.baseUrl.trim(), token: cfg.token.trim() };
+    const candidate = { ...cfg, baseUrl: cfg.baseUrl.trim(), token: cfg.token.trim(),
+      syncRootFolderName: cfg.syncRootFolderName.trim() };
+    if (!candidate.syncRootFolderName) throw new Error('请填写同步目录名');
     const all = await createClientFromConfig(candidate).getAdminAll();
+    if (!all?.setting || !Array.isArray(all.catelogs) || !Array.isArray(all.tools)) {
+      throw new Error('服务未返回有效的 Van Nav 数据');
+    }
     const saved = await saveExtensionConfig(candidate);
     setCfg(saved);
     setAutoSyncActive(saved.syncEnabled);
@@ -91,16 +97,12 @@ export default function App() {
     try {
       setSyncing(true);
       await connect();
-      const res = (await browser.runtime.sendMessage({ type: 'SYNC_NOW' })) as {
-        ok: boolean;
-        data?: { summaryText: string; revision: number };
-        error?: string;
-      };
-      if (!res?.ok) throw new Error(res?.error || '同步失败');
+      const result = await manualSync();
+      if (!result) return;
       setCfg(await getExtensionConfig());
       setNotice({
         ok: true,
-        text: `同步成功 (rev #${res.data?.revision})：${res.data?.summaryText}`,
+        text: `同步成功 (rev #${result.revision})：${result.summaryText}`,
       });
     } catch (err) {
       setNotice({ ok: false, text: (err as Error).message });
@@ -229,8 +231,9 @@ export default function App() {
               </Select>
             </Field>
 
-            <Field label="浏览器书签同步目录名" hint="位于书签栏下">
+            <Field label="浏览器书签同步目录名" hint="位于书签栏下。更换目录会重新匹配书签，建议先预览变更。">
               <Input
+                aria-label="浏览器书签同步目录名"
                 value={cfg.syncRootFolderName}
                 onChange={(e) => update('syncRootFolderName', e.target.value)}
               />

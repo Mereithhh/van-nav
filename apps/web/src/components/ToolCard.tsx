@@ -77,7 +77,7 @@ export function ToolCard({
         target={target}
         rel={target === '_blank' ? 'noopener noreferrer' : undefined}
         onClick={handlePrimaryClick}
-        className="flex items-start gap-3 min-w-0 flex-1 focus:outline-none"
+        className="flex items-start gap-3 min-w-0 flex-1 vn-focus-ring rounded-[var(--vn-radius-sm)]"
       >
         <ToolIcon
           name={tool.name}
@@ -135,7 +135,7 @@ export function ToolCard({
           {tool.tags?.slice(0, 3).map((tag) => (
             <span
               key={tag}
-              className="px-1.5 py-0.5 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent-soft)] text-[var(--vn-accent)] font-medium leading-none"
+              className="max-w-full truncate px-1.5 py-0.5 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent-soft)] text-[var(--vn-accent)] font-medium leading-none"
             >
               #{tag}
             </span>
@@ -145,7 +145,7 @@ export function ToolCard({
               type="button"
               onClick={() => onCopyUrl(`${window.location.origin}/s/${tool.shortCode}`, '短链')}
               title={`复制短链 /s/${tool.shortCode}`}
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)] text-[var(--vn-fg-muted)] hover:text-[var(--vn-accent)] vn-mono cursor-pointer leading-none"
+              className="max-w-full overflow-hidden inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)] text-[var(--vn-fg-muted)] hover:text-[var(--vn-accent)] vn-mono cursor-pointer leading-none"
             >
               <Link2 className="h-2.5 w-2.5" />
               /s/{tool.shortCode}
@@ -163,7 +163,7 @@ export function ToolCard({
       </div>
 
       {/* Floating hover action bar */}
-      <div className="absolute top-2 right-2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity bg-[var(--vn-surface-elevated)]/95 border border-[var(--vn-border)] rounded-[var(--vn-radius-sm)] p-0.5 shadow-[var(--vn-shadow-sm)]">
+      <div className="vn-card-actions pointer-events-none group-hover:pointer-events-auto focus-within:pointer-events-auto absolute top-2 right-2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity bg-[var(--vn-surface-elevated)]/95 border border-[var(--vn-border)] rounded-[var(--vn-radius-sm)] p-0.5 shadow-[var(--vn-shadow-sm)]">
         <button
           type="button"
           title="复制链接"

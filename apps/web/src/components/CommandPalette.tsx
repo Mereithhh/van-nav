@@ -28,6 +28,9 @@ export interface CommandPaletteProps {
   resolvedDark: boolean;
   effectiveJumpBlank: boolean;
   activePreset: string;
+  hideTheme?: boolean;
+  hideAdmin?: boolean;
+  hideJump?: boolean;
   iconMode: IconMode;
   faviconFallback: string;
   loggedIn: boolean;
@@ -60,7 +63,7 @@ export default function CommandPalette({
   hasInternalUrls,
   resolvedDark,
   effectiveJumpBlank,
-  activePreset,
+  activePreset, hideTheme, hideAdmin, hideJump,
   iconMode,
   faviconFallback,
   loggedIn,
@@ -75,13 +78,21 @@ export default function CommandPalette({
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) {
       setQuery('');
       setActiveIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 20);
+      const dialog = dialogRef.current!;
+      const previous = document.activeElement as HTMLElement | null;
+      dialog.showModal();
+      inputRef.current?.focus();
+      return () => {
+        dialog.close();
+        previous?.focus({ preventScroll: true });
+      };
     }
   }, [open]);
 
@@ -193,14 +204,19 @@ export default function CommandPalette({
         : []),
     ];
 
+    const actions = allActions.filter(({ id }) => {
+      if (hideTheme && (id === 'action-dark' || id.startsWith('action-preset-'))) return false;
+      if (hideJump && id === 'action-jump') return false;
+      return !(hideAdmin && id === 'action-admin');
+    });
     const matchedActions = q
-      ? allActions.filter(
+      ? actions.filter(
           (a) =>
             a.title.toLowerCase().includes(q) ||
             (a.subtitle || '').toLowerCase().includes(q) ||
             a.keywords.includes(q),
         )
-      : allActions.slice(0, 6);
+      : actions.slice(0, 6);
 
     return [...matchedTools, ...matchedActions];
   }, [
@@ -210,7 +226,7 @@ export default function CommandPalette({
     hasInternalUrls,
     resolvedDark,
     effectiveJumpBlank,
-    activePreset,
+    activePreset, hideTheme, hideAdmin, hideJump,
     loggedIn,
     hasFrequentUsage,
     onOpenTool,
@@ -230,6 +246,7 @@ export default function CommandPalette({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target !== inputRef.current || e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onOpenChange(false);
@@ -248,20 +265,27 @@ export default function CommandPalette({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, items, activeIndex, onOpenChange]);
 
+  useEffect(() => {
+    dialogRef.current?.querySelector(`[data-result="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, query]);
+
   if (!open) return null;
 
   const toolItems = items.filter((i) => i.group === 'tools');
   const actionItems = items.filter((i) => i.group === 'actions');
 
   return (
-    <div
+    <dialog
+      ref={dialogRef}
+      aria-label="命令面板"
+      onCancel={(e) => { e.preventDefault(); onOpenChange(false); }}
       data-testid="command-palette"
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-[var(--vn-overlay)] backdrop-blur-xs"
+      className="fixed inset-0 w-full max-w-none h-dvh max-h-none m-0 border-0 bg-transparent text-[var(--vn-fg)] open:flex items-start justify-center pt-[10dvh] px-4 backdrop:bg-[var(--vn-overlay)]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onOpenChange(false);
       }}
     >
-      <div className="w-full max-w-xl vn-surface shadow-[var(--vn-shadow-lg)] overflow-hidden flex flex-col max-h-[72vh]">
+      <div className="w-full max-w-xl vn-surface shadow-[var(--vn-shadow-lg)] overflow-hidden flex flex-col max-h-[78dvh]">
         <div className="flex items-center gap-2.5 px-4 h-12 border-b border-[var(--vn-border)]">
           <Search className="h-4 w-4 text-[var(--vn-fg-subtle)] shrink-0" />
           <input
@@ -273,12 +297,14 @@ export default function CommandPalette({
               setActiveIndex(0);
             }}
             placeholder="搜索书签、短链，或输入命令（如「暗色」「主题」「后台」）…"
-            className="flex-1 bg-transparent text-sm text-[var(--vn-fg)] placeholder:text-[var(--vn-fg-subtle)] focus:outline-none"
+            aria-label="搜索书签或命令"
+            className="min-w-0 flex-1 bg-transparent text-sm text-[var(--vn-fg)] placeholder:text-[var(--vn-fg-subtle)] focus:outline-none"
           />
           {query && (
             <button
               type="button"
-              onClick={() => setQuery('')}
+              aria-label="清空命令"
+              onClick={() => { setQuery(''); setActiveIndex(0); inputRef.current?.focus(); }}
               className="p-1 rounded text-[var(--vn-fg-subtle)] hover:text-[var(--vn-fg)] cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
@@ -314,7 +340,8 @@ export default function CommandPalette({
                     <button
                       key={item.id}
                       type="button"
-                      onMouseEnter={() => setActiveIndex(idx)}
+                      data-result={idx}
+                      onPointerMove={() => setActiveIndex(idx)}
                       onClick={item.run}
                       className={cn(
                         'w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-[var(--vn-radius-sm)] text-left transition-colors cursor-pointer',
@@ -371,7 +398,8 @@ export default function CommandPalette({
                     <button
                       key={item.id}
                       type="button"
-                      onMouseEnter={() => setActiveIndex(idx)}
+                      data-result={idx}
+                      onPointerMove={() => setActiveIndex(idx)}
                       onClick={item.run}
                       className={cn(
                         'w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-[var(--vn-radius-sm)] text-left transition-colors cursor-pointer',
@@ -416,6 +444,6 @@ export default function CommandPalette({
           <span className="vn-mono">⌘K 命令面板</span>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

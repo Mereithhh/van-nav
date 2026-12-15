@@ -5,7 +5,7 @@ import { expect, test } from '../lib/playwright/suite.ts';
 const PRESETS = ['classic', 'studio', 'editorial', 'glass', 'terminal'] as const;
 
 test.describe('Visual & Responsive Audit across Design Presets', () => {
-  test('[P1] renders all 4 presets in light & dark modes without console errors or horizontal overflow', async ({
+  test('[P1] renders all 5 presets in light & dark modes without console errors or horizontal overflow', async ({
     page,
     server,
   }) => {
@@ -37,12 +37,18 @@ test.describe('Visual & Responsive Audit across Design Presets', () => {
         for (const theme of ['light', 'dark'] as const) {
           await page.evaluate(
             ([p, t]) => {
-              document.documentElement.setAttribute('data-preset', p);
-              document.documentElement.setAttribute('data-theme', t);
+              localStorage.setItem('vn_theme_preset_override', p);
+              localStorage.setItem('vn_theme_mode', t);
             },
             [preset, theme],
           );
-          await page.waitForTimeout(250);
+          await page.reload();
+          await expect(page.getByTestId('tool-card').first()).toBeVisible();
+          await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+          await expect(page.locator('html')).toHaveAttribute('data-preset', preset);
+          const layout = ['studio', 'terminal'].includes(preset) ? 'sidebar' : 'topnav';
+          await expect(page.locator('[data-layout]')).toHaveAttribute('data-layout', layout);
+          await page.evaluate(() => document.fonts.ready);
 
           const overflow = await page.evaluate(
             () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2,

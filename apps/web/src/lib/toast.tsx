@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import { cn } from '@van-nav/ui';
 
@@ -35,12 +35,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [remove],
   );
 
-  const value: ToastContextValue = {
+  const value = useMemo<ToastContextValue>(() => ({
     notify,
     success: (m) => notify(m, 'success'),
     error: (m) => notify(m, 'error'),
     info: (m) => notify(m, 'info'),
-  };
+  }), [notify]);
 
   return (
     <ToastContext.Provider value={value}>
@@ -61,7 +61,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             {item.tone === 'success' && <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--vn-success)]" />}
             {item.tone === 'error' && <AlertCircle className="h-4 w-4 shrink-0 text-[var(--vn-danger)]" />}
             {item.tone === 'info' && <Info className="h-4 w-4 shrink-0 text-[var(--vn-accent)]" />}
-            <span className="flex-1 leading-snug">{item.message}</span>
+            <span className="min-w-0 flex-1 break-words leading-snug">{item.message}</span>
             <button
               type="button"
               onClick={() => remove(item.id)}

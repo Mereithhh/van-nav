@@ -1,3 +1,4 @@
+import { manualSync } from '../../lib/manualSync.ts';
 import { useEffect, useMemo, useState } from 'react';
 import {
   BookmarkPlus,
@@ -94,11 +95,19 @@ export default function App() {
     if (!q) return tools.slice(0, 20);
     return tools
       .filter((t) => {
-        const hay = `${t.name} ${t.url} ${t.desc} ${t.catelog} ${t.shortCode} ${(t.tags || []).join(' ')}`.toLowerCase();
+        const hay = `${t.name} ${t.url} ${t.internalUrl || ''} ${t.desc} ${t.catelog} ${t.shortCode} ${(t.tags || []).join(' ')}`.toLowerCase();
         return hay.includes(q) || Boolean(pinyin.match(t.name.toLowerCase(), q));
       })
       .slice(0, 20);
   }, [tools, query]);
+
+  const openResult = async (tool: Tool) => {
+    try {
+      await browser.tabs.create({ url: tool.url || tool.internalUrl });
+    } catch {
+      setStatusMsg({ tone: 'err', text: '无法打开此书签，请检查网址' });
+    }
+  };
 
   const handleSaveBookmark = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,14 +152,12 @@ export default function App() {
       setSyncing(true);
       setPreview(undefined);
       setStatusMsg(null);
-      const res = (await browser.runtime.sendMessage({
-        type: dryRun ? 'SYNC_PREVIEW' : 'SYNC_NOW',
-      })) as { ok: boolean; data?: { summaryText: string; revision: number; plan: ReconcilePlan }; error?: string };
-      if (!res?.ok) throw new Error(res?.error || '同步失败');
+      const result = await manualSync(dryRun);
+      if (!result) return;
       if (dryRun) {
-        setPreview(res.data?.plan.summary);
+        setPreview(result.plan.summary);
       } else {
-        setStatusMsg({ tone: 'ok', text: `同步完成 (rev #${res.data?.revision})：${res.data?.summaryText}` });
+        setStatusMsg({ tone: 'ok', text: `同步完成 (rev #${result.revision})：${result.summaryText}` });
         setCfg(await getExtensionConfig());
         if (cfg) {
           const all = await createClientFromConfig(cfg).getAdminAll().catch(() => null);
@@ -236,7 +243,7 @@ export default function App() {
                 type="button"
                 data-testid={`ext-tab-${key}`}
                 aria-pressed={tab === key}
-                onClick={() => { setTab(key); setStatusMsg(null); }}
+                onClick={() => { setTab(key); setStatusMsg(null); setPreview(undefined); setSelected(0); }}
                 className={cn(
                   'flex items-center justify-center gap-1 py-2 vn-focus-ring rounded-[var(--vn-radius-sm)] transition-colors cursor-pointer',
                   tab === key
@@ -324,10 +331,10 @@ export default function App() {
                 aria-label="搜索书签"
                 onChange={(e) => { setQuery(e.target.value); setSelected(0); }}
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing || !filteredTools.length) return;
+                  if (e.nativeEvent.isComposing || e.keyCode === 229 || !filteredTools.length) return;
                   if (e.key === 'Enter') {
-                    const tool = filteredTools[selected];
-                    if (tool) browser.tabs.create({ url: tool.url });
+                    const tool = filteredTools[selected] ?? filteredTools[0];
+                    if (tool) void openResult(tool);
                   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                     e.preventDefault();
                     const count = filteredTools.length;
@@ -346,7 +353,7 @@ export default function App() {
                     id={'result-' + index}
                     aria-current={selected === index}
                     type="button"
-                    onClick={() => browser.tabs.create({ url: t.url })}
+                    onClick={() => openResult(t)}
                     className="block w-full aria-[current=true]:bg-[var(--vn-accent-soft)] px-3 py-2 text-left hover:bg-[var(--vn-bg-subtle)] cursor-pointer transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -355,7 +362,7 @@ export default function App() {
                         {t.catelog || '未分类'}
                       </Badge>
                     </div>
-                    <div className="text-[11px] text-[var(--vn-fg-subtle)] truncate">{t.url}</div>
+                    <div className="text-[11px] text-[var(--vn-fg-subtle)] truncate">{t.url || t.internalUrl}</div>
                   </button>
                 ))}
                 {filteredTools.length === 0 && (
@@ -383,6 +390,9 @@ export default function App() {
                 <span>自动同步</span>
                 <span>{!cfg.syncEnabled ? '已关闭' : cfg.syncIntervalMinutes ? '每 ' + cfg.syncIntervalMinutes + ' 分钟及书签变更时' : '书签变更时'}</span>
               </div>
+              {cfg.lastSyncError && !statusMsg && (
+                <p role="alert" className="break-words text-[var(--vn-danger)]">上次同步失败 · {cfg.lastSyncError}</p>
+              )}
               {preview ? (
                 <section aria-live="polite" className="space-y-2 tabular-nums">
                   <h2 className="font-semibold text-sm">差异预览</h2>

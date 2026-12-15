@@ -73,7 +73,7 @@ export function createVanNavClient(options: VanNavClientOptions = {}) {
       if (!res.ok) {
         throw new VanNavApiError(`HTTP ${res.status}`, res.status);
       }
-      return (await res.text()) as unknown as T;
+      throw new VanNavApiError('服务未返回 JSON 数据，请检查服务地址与代理设置', res.status);
     }
 
     const body = (await res.json()) as ApiEnvelope<T>;

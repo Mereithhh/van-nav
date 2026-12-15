@@ -190,34 +190,38 @@ func EnsureCatelogPath(segments []string, hide bool) (int, string, int, error) {
 
 // DeleteCatelog deletes a category by id, re-parents direct children to its parent, and records a sync tombstone.
 func DeleteCatelog(id int) error {
-	var (
-		syncUuid sql.NullString
-		parentId sql.NullInt64
-	)
-	if err := database.DB.QueryRow("SELECT COALESCE(`syncUuid`, ''), COALESCE(`parentId`, 0) FROM `nav_catelog` WHERE `id` = ?", id).Scan(&syncUuid, &parentId); err != nil {
-		if err == sql.ErrNoRows {
-			return fmt.Errorf("分类不存在")
-		}
-		return err
-	}
-
 	rev := NextSyncRevision()
 	now := NowUTC()
-
 	tx, err := database.DB.Begin()
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback()
-		}
-	}()
+	defer tx.Rollback()
+
+	var syncUuid, parentName, name string
+	var parentId int
+	var hidden bool
+	err = tx.QueryRow("SELECT COALESCE(c.`syncUuid`, ''), COALESCE(p.`id`, 0), COALESCE(p.`name`, ''), c.`name`, COALESCE(c.`hide`, 0) FROM `nav_catelog` c LEFT JOIN `nav_catelog` p ON c.`parentId`=p.`id` WHERE c.`id`=?", id).Scan(&syncUuid, &parentId, &parentName, &name, &hidden)
+	if err == sql.ErrNoRows {
+		return fmt.Errorf("分类不存在")
+	}
+	if err != nil {
+		return err
+	}
+
+	// Keep direct bookmarks alongside promoted children. Preserve inherited
+	// privacy when removing the category that supplied it.
+	if _, err = tx.Exec("UPDATE `nav_table` SET `catelogId`=?, `catelog`=?, `hide`=CASE WHEN ? THEN 1 ELSE `hide` END, `updatedAt`=?, `revision`=? WHERE `catelogId`=? OR (COALESCE(`catelogId`,0)=0 AND `catelog`=?)", parentId, parentName, hidden, now, rev, id, name); err != nil {
+		return err
+	}
+	if _, err = tx.Exec("UPDATE `nav_setting` SET `defaultCatelogId`=? WHERE `defaultCatelogId`=?", parentId, id); err != nil {
+		return err
+	}
 
 	// Re-parent child categories up one level so deleting a parent never orphans sub-trees
 	if _, err = tx.Exec(
-		"UPDATE `nav_catelog` SET `parentId` = ?, `updatedAt` = ?, `revision` = ? WHERE `parentId` = ?",
-		int(parentId.Int64), now, rev, id,
+		"UPDATE `nav_catelog` SET `parentId` = ?, `hide`=CASE WHEN ? THEN 1 ELSE `hide` END, `updatedAt` = ?, `revision` = ? WHERE `parentId` = ?",
+		parentId, hidden, now, rev, id,
 	); err != nil {
 		return err
 	}
@@ -235,7 +239,7 @@ func DeleteCatelog(id int) error {
 	if err = tx.Commit(); err != nil {
 		return err
 	}
-	RecordTombstone("catelog", syncUuid.String, rev)
+	RecordTombstone("catelog", syncUuid, rev)
 	return nil
 }
 

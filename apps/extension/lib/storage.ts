@@ -25,6 +25,7 @@ export interface ExtensionConfig {
 }
 
 export interface ExtensionSyncStateStore {
+  scope?: string;
   snapshot: SyncSnapshot;
   browserToUuid: Record<string, string>;
 }
@@ -83,6 +84,12 @@ export async function saveExtensionConfig(patch: Partial<ExtensionConfig>): Prom
     baseUrl: patch.baseUrl !== undefined ? normalizeBaseUrl(patch.baseUrl) : current.baseUrl,
   };
   if (patch.baseUrl !== undefined && next.baseUrl) validateServer(next.baseUrl);
+  if (current.baseUrl !== next.baseUrl || current.syncRootFolderName !== next.syncRootFolderName) {
+    delete next.lastSyncAt;
+    delete next.lastSyncRevision;
+    delete next.lastSyncSummary;
+    delete next.lastSyncError;
+  }
   await browser.storage.local.set({ [CONFIG_KEY]: next });
   return next;
 }
@@ -91,6 +98,7 @@ export async function getSyncStore(): Promise<ExtensionSyncStateStore> {
   const res = await browser.storage.local.get(SYNC_STORE_KEY);
   const raw = res[SYNC_STORE_KEY] as Partial<ExtensionSyncStateStore> | undefined;
   return {
+    scope: raw?.scope,
     snapshot: raw?.snapshot ?? { revision: 0, folderHashes: {}, toolHashes: {} },
     browserToUuid: raw?.browserToUuid ?? {},
   };

@@ -193,10 +193,15 @@ func hiddenCatelogSets(cates []types.Catelog) (map[int]struct{}, map[string]stru
 func FilterHideTools(tools []types.Tool, cates []types.Catelog) []types.Tool {
 	result := make([]types.Tool, 0, len(tools))
 	hideIds, hideNames := hiddenCatelogSets(cates)
+	known := make(map[int]bool, len(cates))
+	for _, c := range cates {
+		known[c.Id] = true
+	}
 	for _, tool := range tools {
 		_, hiddenByName := hideNames[tool.Catelog]
 		hiddenById := false
-		if tool.CatelogId != nil {
+		if tool.CatelogId != nil && known[*tool.CatelogId] {
+			hiddenByName = false
 			_, hiddenById = hideIds[*tool.CatelogId]
 		}
 		if !tool.Hide && !hiddenByName && !hiddenById {

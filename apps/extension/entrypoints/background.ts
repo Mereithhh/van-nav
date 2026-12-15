@@ -33,27 +33,38 @@ async function configureAutoSyncAlarm() {
   }
 }
 
-async function quickSaveTab(tab?: Browser.tabs.Tab) {
+async function quickSaveTab(tab?: Browser.tabs.Tab, link?: { url: string; title?: string }) {
   const cfg = await getExtensionConfig();
   if (!cfg.baseUrl || !cfg.token) {
-    browser.runtime.openOptionsPage();
+    await browser.runtime.openOptionsPage();
     return;
   }
-  const activeTab =
-    tab || (await browser.tabs.query({ active: true, currentWindow: true }))[0];
-  if (!activeTab?.url || !/^https?:\/\//i.test(activeTab.url)) return;
-
-  const client = createClientFromConfig(cfg);
-  await client.addTool({
-    name: activeTab.title || activeTab.url,
-    url: activeTab.url,
-    logo: activeTab.favIconUrl || '',
-    catelog: '快捷收藏',
-  });
-  await browser.action.setBadgeText({ text: '✓', tabId: activeTab.id });
+  const active = tab || (await browser.tabs.query({ active: true, currentWindow: true }))[0];
+  const url = link?.url ?? active?.url;
+  const tabId = active?.id;
+  let text = '✓';
+  try {
+    if (!url || !/^https?:\/\//i.test(url)) throw new Error('仅支持网页链接');
+    const client = createClientFromConfig(cfg);
+    const { tools } = await client.getAdminAll();
+    if (tools.some((tool) => tool.url === url)) {
+      text = '已存';
+    } else {
+      await client.addTool({
+        name: (link ? link.title : active?.title) || url,
+        url,
+        logo: link ? '' : active?.favIconUrl || '',
+        catelog: '快捷收藏',
+      });
+      cacheUpdatedAt = 0;
+    }
+  } catch {
+    text = '失败';
+  }
+  await browser.action.setBadgeText({ text, tabId });
   setTimeout(() => {
-    browser.action.setBadgeText({ text: '', tabId: activeTab.id }).catch(() => {});
-  }, 2000);
+    browser.action.setBadgeText({ text: '', tabId }).catch(() => {});
+  }, 2500);
 }
 
 export default defineBackground(() => {
@@ -74,18 +85,8 @@ export default defineBackground(() => {
   });
 
   browser.contextMenus.onClicked.addListener(async (info, tab) => {
-    const cfg = await getExtensionConfig();
-    if (!cfg.baseUrl || !cfg.token) {
-      browser.runtime.openOptionsPage();
-      return;
-    }
-    const client = createClientFromConfig(cfg);
     if (info.menuItemId === 'vannav-save-link' && info.linkUrl) {
-      await client.addTool({
-        name: info.selectionText || info.linkUrl,
-        url: info.linkUrl,
-        catelog: '快捷收藏',
-      });
+      await quickSaveTab(tab, { url: info.linkUrl, title: info.selectionText });
     } else if (info.menuItemId === 'vannav-save-page') {
       await quickSaveTab(tab);
     }
@@ -103,6 +104,7 @@ export default defineBackground(() => {
     const tools = await refreshToolCache();
     const matches = tools
       .filter((t) => {
+        if (!/^https?:\/\//i.test(t.url)) return false;
         if (!q) return true;
         return (
           t.name.toLowerCase().includes(q) ||
@@ -115,24 +117,24 @@ export default defineBackground(() => {
       .slice(0, 8)
       .map((t) => ({
         content: t.url,
-        description: `${t.name} — ${t.catelog || 'Van Nav'} (${t.url})`,
+        description: `${t.name} — ${t.catelog || 'Van Nav'} (${t.url})`
+          .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
       }));
     suggest(matches);
   });
 
-  browser.omnibox.onInputEntered.addListener(async (text) => {
-    if (/^https?:\/\//i.test(text)) {
-      await browser.tabs.update({ url: text });
-      return;
-    }
-    const cfg = await getExtensionConfig();
-    if (cfg.baseUrl) {
-      await browser.tabs.update({ url: cfg.baseUrl });
+  browser.omnibox.onInputEntered.addListener(async (text, disposition) => {
+    const url = /^https?:\/\//i.test(text) ? text : (await getExtensionConfig()).baseUrl;
+    if (!url) return;
+    if (disposition === 'newForegroundTab' || disposition === 'newBackgroundTab') {
+      await browser.tabs.create({ url, active: disposition === 'newForegroundTab' });
+    } else {
+      await browser.tabs.update({ url });
     }
   });
 
   browser.alarms.onAlarm.addListener(async (alarm) => {
-    if (alarm.name === SYNC_ALARM_NAME) {
+    if (alarm.name === SYNC_ALARM_NAME && (await getExtensionConfig()).syncEnabled) {
       await runBookmarkSync().catch(() => {});
     }
   });
@@ -163,9 +165,9 @@ export default defineBackground(() => {
     }
   });
 
-  browser.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendResponse) => {
+  browser.runtime.onMessage.addListener((msg: { type?: string; confirmedDeletes?: string }, _sender, sendResponse) => {
     if (msg?.type === 'SYNC_NOW') {
-      runBookmarkSync({ dryRun: false })
+      runBookmarkSync({ manual: true, confirmedDeletes: msg.confirmedDeletes })
         .then((res) => sendResponse({ ok: true, data: res }))
         .catch((err) => sendResponse({ ok: false, error: (err as Error).message }));
       return true;

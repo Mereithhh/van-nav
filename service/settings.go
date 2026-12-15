@@ -222,6 +222,10 @@ func GetSetting() types.Setting {
 }
 
 func UpdateSetting(data types.Setting) error {
+	return updateSetting(database.DB, data)
+}
+
+func updateSetting(db settingsWriter, data types.Setting) error {
 	if data.DefaultTheme == "" {
 		data.DefaultTheme = "system"
 	}
@@ -248,7 +252,7 @@ func UpdateSetting(data types.Setting) error {
 	}
 
 	var firstId int
-	if err := database.DB.QueryRow("SELECT `id` FROM `nav_setting` ORDER BY `id` ASC LIMIT 1").Scan(&firstId); err != nil {
+	if err := db.QueryRow("SELECT `id` FROM `nav_setting` ORDER BY `id` ASC LIMIT 1").Scan(&firstId); err != nil {
 		return err
 	}
 
@@ -261,7 +265,7 @@ func UpdateSetting(data types.Setting) error {
 		"`defaultCatelogId` = ?, `layoutWidth` = ? " +
 		"WHERE `id` = ?"
 
-	_, err = database.DB.Exec(
+	_, err = db.Exec(
 		query,
 		data.Favicon, data.Title, data.GovRecord, data.Logo192, data.Logo512,
 		data.HideAdmin, data.HideGithub, data.HideToggleJumpTarget, data.JumpTargetBlank,

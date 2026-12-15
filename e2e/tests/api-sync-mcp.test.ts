@@ -143,4 +143,19 @@ describe('Van Nav v3 Black-Box E2E (Real Binary)', () => {
       await isolated.stop();
     }
   });
+
+  it('[P0] preserves privacy and valid references when deleting a hidden category', async () => {
+    const parent = await srv.client.addCatelog({ name: 'Private', hide: true });
+    const nested = await srv.client.addCatelog({ name: 'Child', parentId: parent.id });
+    const direct = await srv.client.addTool({
+      name: 'Private link', url: 'https://private.example.org', catelogId: parent.id,
+    });
+    await srv.client.deleteCatelog(parent.id);
+    const data = await srv.client.getAdminAll();
+    expect(data.catelogs.find((c) => c.id === nested.id)).toMatchObject({ parentId: null, hide: true });
+    expect(data.tools.find((t) => t.id === direct.id)).toMatchObject({ catelogId: null, catelog: '', hide: true });
+    const guest = await fetch(srv.baseUrl + '/api/').then((res) => res.json());
+    expect(guest.data.catelogs.map((c: { id: number }) => c.id)).not.toContain(nested.id);
+    expect(guest.data.tools.map((t: { id: number }) => t.id)).not.toContain(direct.id);
+  });
 });

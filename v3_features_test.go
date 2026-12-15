@@ -498,6 +498,21 @@ func TestV33SecurityHardeningHealthzAndFullBackupRestore(t *testing.T) {
 		t.Fatalf("unexpected exported backup: %+v", expBody.Data)
 	}
 
+	beforeRev := service.CurrentSyncRevision()
+	bad := expBody.Data
+	bad.Setting.Title = "should rollback"
+	bad.Tools = append([]types.Tool{}, bad.Tools...)
+	bad.Tools = append(bad.Tools, bad.Tools[0])
+	if _, err := service.RestoreFullBackup(bad); err == nil {
+		t.Fatal("expected duplicate tool to fail")
+	}
+	if service.CurrentSyncRevision() != beforeRev || service.GetSetting().Title != expBody.Data.Setting.Title || len(service.GetAllTool()) != 1 || len(service.GetAllCatelog()) != 2 {
+		t.Fatal("failed restore changed site data")
+	}
+	if _, err := service.RestoreFullBackup(types.SiteBackup{Version: 1}); err == nil {
+		t.Fatal("accepted partial backup")
+	}
+	expBody.Data.Setting.DefaultCatelogId = cid
 	// Wipe tools & categories, then restore from snapshot
 	_, _ = database.DB.Exec("DELETE FROM `nav_table`")
 	_, _ = database.DB.Exec("DELETE FROM `nav_catelog`")
@@ -516,6 +531,9 @@ func TestV33SecurityHardeningHealthzAndFullBackupRestore(t *testing.T) {
 		t.Fatalf("unexpected restore counts: %+v", resBody.Data)
 	}
 
+	if service.GetSetting().DefaultCatelogId != cid {
+		t.Fatal("restore lost default category")
+	}
 	// Verify restored parent/child link & tool mapping stayed intact
 	restoredCats := service.GetAllCatelog()
 	var childHasParent bool

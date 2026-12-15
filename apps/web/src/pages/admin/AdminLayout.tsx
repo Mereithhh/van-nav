@@ -49,12 +49,15 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
   const toast = useToast();
   const [data, setData] = useState<AdminAllPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [resolvedDark, setResolvedDark] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
       setLoading(true);
       const res = await api.getAdminAll();
+      if (!res?.setting || !Array.isArray(res.tools)) throw new Error('服务返回了无效的后台数据');
+      setLoadError('');
       setData(res);
       if (res.setting?.adminPath) {
         setCachedAdminPath(res.setting.adminPath);
@@ -63,8 +66,12 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
       const preset = getSavedPreset(res.setting?.themePreset || 'classic');
       setResolvedDark(applyThemeAttributes(mode, preset) === 'dark');
     } catch (err) {
-      toast.error((err as Error).message || '加载后台数据失败，请重新登录');
-      navigate('/login', { replace: true });
+      if ((err as { status?: number }).status !== 401) {
+        setLoadError((err as Error).message || '加载后台数据失败');
+        return;
+      }
+      toast.error('登录已过期，请重新登录');
+      navigate('/login', { replace: true, state: { returnTo: window.location.pathname + window.location.hash } });
     } finally {
       setLoading(false);
     }
@@ -72,7 +79,7 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
 
   useEffect(() => {
     if (!isAuthenticated()) {
-      navigate('/login', { replace: true });
+      navigate('/login', { replace: true, state: { returnTo: window.location.pathname + window.location.hash } });
       return;
     }
     refresh();
@@ -94,34 +101,34 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
     <AdminContext.Provider value={{ data, loading, refresh, adminBasePath }}>
       <div className="min-h-screen flex flex-col bg-[var(--vn-bg)] text-[var(--vn-fg)]">
         <header className="sticky top-0 z-30 h-15 border-b border-[var(--vn-border)] bg-[var(--vn-surface)]/90 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] flex items-center justify-center">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="shrink-0 h-8 w-8 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] flex items-center justify-center">
               <Compass className="h-4 w-4" />
             </div>
-            <div>
-              <div className="vn-display text-sm font-semibold leading-none">
+            <div className="min-w-0">
+              <div className="truncate vn-display text-sm font-semibold leading-none">
                 {data?.setting?.title || 'Van Nav'} 控制台
               </div>
-              <div className="text-[11px] text-[var(--vn-fg-subtle)] mt-0.5 vn-mono">
+              <div className="truncate text-[11px] text-[var(--vn-fg-subtle)] mt-0.5 vn-mono">
                 {adminBasePath} · rev #{data?.syncState?.revision ?? 1}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="shrink-0 flex items-center gap-2">
             <Button size="icon" variant="ghost" onClick={toggleTheme} aria-label="切换明暗主题">
               {resolvedDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </Button>
             <Link
-              to="/"
+              to="/" aria-label="返回首页"
               className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium rounded-[var(--vn-radius-sm)] border border-[var(--vn-border)] bg-[var(--vn-surface)] hover:bg-[var(--vn-surface-hover)]"
             >
               <Home className="h-3.5 w-3.5" />
-              返回首页
+              <span className="hidden sm:inline">返回首页</span>
             </Link>
-            <Button size="sm" variant="ghost" onClick={handleLogout}>
+            <Button size="sm" variant="ghost" onClick={handleLogout} aria-label="退出">
               <LogOut className="h-3.5 w-3.5" />
-              退出
+              <span className="hidden sm:inline">退出</span>
             </Button>
           </div>
         </header>
@@ -161,7 +168,7 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
               >
                 <span className="inline-flex items-center gap-2">
                   <ShieldAlert className="h-4 w-4 text-[var(--vn-warning)] shrink-0" />
-                  当前仍在使用默认管理员口令 <code className="vn-mono font-semibold">admin / admin</code>，公网部署请尽快修改密码。
+                  <span>正在使用默认管理员密码<span className="hidden sm:inline">，请尽快修改</span></span>
                 </span>
                 <Link
                   to={`${adminBasePath}/settings#account-security`}
@@ -171,7 +178,13 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
                 </Link>
               </div>
             )}
-            <Outlet />
+            {loadError && (
+              <div className="vn-surface p-4 space-y-2" role="alert">
+                <p className="break-words">后台数据加载失败 · {loadError}</p>
+                <Button variant="outline" loading={loading} onClick={refresh}>重新加载</Button>
+              </div>
+            )}
+            {data ? <Outlet /> : loading && <p role="status">加载中…</p>}
           </main>
         </div>
       </div>

@@ -217,7 +217,12 @@ export function planBookmarkSync(params: {
         }
       }
     } else if (local && !remoteCat) {
-      const deletedRemotely = remoteDeletedCatUuids.has(uuid) || Boolean(baseHash);
+      const deletedRemotely = remoteDeletedCatUuids.has(uuid);
+      // A missing row can also mean an incomplete response or a restored database.
+      if (baseHash && !deletedRemotely && direction !== 'push_only') {
+        nextFolderHashes[uuid] = baseHash;
+        continue;
+      }
       if (deletedRemotely && direction !== 'push_only' && conflictPolicy !== 'client_wins') {
         localActions.push({ type: 'delete_folder', syncUuid: uuid, browserId: local.browserId });
         toDeleteLocal++;
@@ -299,6 +304,7 @@ export function planBookmarkSync(params: {
             catelogName: local.folderName,
             sort: local.sort,
             hide: remoteTool.hide,
+            tags: remoteTool.tags,
             updatedAt: local.updatedAt,
           });
           toPushBookmarks++;
@@ -347,6 +353,7 @@ export function planBookmarkSync(params: {
             catelogName: local.folderName,
             sort: local.sort,
             hide: remoteTool.hide,
+            tags: remoteTool.tags,
             updatedAt: local.updatedAt,
           });
           toPushBookmarks++;
@@ -368,7 +375,12 @@ export function planBookmarkSync(params: {
         }
       }
     } else if (local && !remoteTool) {
-      const deletedRemotely = remoteDeletedToolUuids.has(uuid) || Boolean(baseHash);
+      const deletedRemotely = remoteDeletedToolUuids.has(uuid);
+      // A missing row can also mean an incomplete response or a restored database.
+      if (baseHash && !deletedRemotely && direction !== 'push_only') {
+        nextToolHashes[uuid] = baseHash;
+        continue;
+      }
       if (deletedRemotely && direction !== 'push_only' && conflictPolicy !== 'client_wins') {
         localActions.push({ type: 'delete_bookmark', syncUuid: uuid, browserId: local.browserId });
         toDeleteLocal++;

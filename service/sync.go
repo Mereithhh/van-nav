@@ -270,6 +270,9 @@ func PushSync(req types.SyncPushRequestDto) (types.SyncPushResponse, error) {
 		}
 
 		mergedTags := m.Tags
+		if m.Tags == nil {
+			mergedTags = existing.Tags
+		}
 		if res == "merged" {
 			mergedTags = normalizeTags(append(append([]string{}, existing.Tags...), m.Tags...))
 		}

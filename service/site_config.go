@@ -28,11 +28,15 @@ func GetSiteConfig() types.SiteConfig {
 }
 
 func UpdateSiteConfig(data types.SiteConfig) error {
+	return updateSiteConfig(database.DB, data)
+}
+
+func updateSiteConfig(db settingsWriter, data types.SiteConfig) error {
 	var firstId int
-	if err := database.DB.QueryRow("SELECT `id` FROM `nav_site_config` ORDER BY `id` ASC LIMIT 1").Scan(&firstId); err != nil {
+	if err := db.QueryRow("SELECT `id` FROM `nav_site_config` ORDER BY `id` ASC LIMIT 1").Scan(&firstId); err != nil {
 		return err
 	}
-	_, err := database.DB.Exec(
+	_, err := db.Exec(
 		"UPDATE `nav_site_config` SET `noImageMode` = ?, `compactMode` = ? WHERE `id` = ?",
 		data.NoImageMode, data.CompactMode, firstId,
 	)

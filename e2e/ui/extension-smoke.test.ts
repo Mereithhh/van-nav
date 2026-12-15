@@ -90,9 +90,54 @@ test('[P1] unpacked Chrome MV3 extension pairs with Van Nav and executes two-way
       await popup.getByRole('button', { name: '预览变更' }).click();
       await expect(popup.getByText(/差异预览/)).toBeVisible();
       await expect(popup.getByText('双向同步 · 最新修改优先')).toBeVisible();
+      const roots = () => popup.evaluate(async () => {
+        const { chrome } = globalThis as unknown as {
+          chrome: { bookmarks: { getChildren: (id: string) => Promise<{ title: string }[]> } };
+        };
+        return (await chrome.bookmarks.getChildren('1')).map((node) => node.title);
+      });
+      expect(await roots()).not.toContain('VanNav');
       await capture('sync.png');
       await popup.getByTestId('ext-sync-now-btn').click();
       await expect(popup.getByText(/同步完成/)).toBeVisible();
+      expect(await roots()).toContain('VanNav');
+
+      const before = await server.client.getAdminAll();
+      await page.getByTestId('ext-input-token').fill(apiToken);
+      await page.getByLabel('浏览器书签同步目录名').fill('NewRoot');
+      await page.getByTestId('ext-save-test-btn').click();
+      await expect(page.getByTestId('ext-options-notice')).toContainText('连接成功');
+      await popup.reload();
+      await popup.getByTestId('ext-tab-sync').click();
+      await popup.getByRole('button', { name: '预览变更' }).click();
+      await expect(popup.getByText('本地 0 项 · 远程 0 项')).toBeVisible();
+      expect(await roots()).not.toContain('NewRoot');
+      await popup.getByTestId('ext-sync-now-btn').click();
+      await expect(popup.getByText(/同步完成/)).toBeVisible();
+      expect(await roots()).toContain('NewRoot');
+      // Icon discovery runs asynchronously, independently of bookmark sync.
+      const after = await server.client.getAdminAll();
+      expect(after.tools.map(({ logo, ...tool }) => tool)).toEqual(before.tools.map(({ logo, ...tool }) => tool));
+      expect(after.catelogs).toEqual(before.catelogs);
+      // A remote deletion must be confirmed, and cancelling leaves both roots intact.
+      const doc = after.tools.find((tool) => tool.name === 'Van Nav Docs')!;
+      await server.client.deleteTool(doc.id);
+      const countDocs = () => popup.evaluate(async () => {
+        const { chrome } = globalThis as unknown as {
+          chrome: { bookmarks: { search: (q: { title: string }) => Promise<unknown[]> } };
+        };
+        return (await chrome.bookmarks.search({ title: 'Van Nav Docs' })).length;
+      });
+      expect(await countDocs()).toBe(2);
+      const sync = popup.getByTestId('ext-sync-now-btn');
+      popup.once('dialog', (dialog) => dialog.dismiss());
+      await sync.click();
+      await expect(sync).toBeEnabled();
+      expect(await countDocs()).toBe(2);
+      popup.once('dialog', (dialog) => dialog.accept());
+      await sync.click();
+      await expect(popup.getByText(/同步完成/)).toBeVisible();
+      expect(await countDocs()).toBe(1);
     } finally {
       await context.close();
     }

@@ -41,6 +41,10 @@ export function SearchEnginesTab() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!name.trim() || !queryParam.trim() || !/^https?:\/\//i.test(baseUrl.trim())) {
+      toast.error('请填写名称、查询参数名和有效的 HTTP 或 HTTPS 地址');
+      return;
+    }
     try {
       setSaving(true);
       if (editing) {
@@ -75,7 +79,7 @@ export function SearchEnginesTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="vn-display text-lg font-semibold">搜索引擎管理</h2>
           <p className="text-xs text-[var(--vn-fg-muted)]">
@@ -89,8 +93,8 @@ export function SearchEnginesTab() {
       </div>
 
       <div className="vn-surface overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
+        <table className="vn-admin-table vn-searchengines w-full text-left border-collapse">
+          <thead className="whitespace-nowrap">
             <tr className="border-b border-[var(--vn-border)] text-xs text-[var(--vn-fg-subtle)] bg-[var(--vn-bg-subtle)]/50">
               <th className="py-2.5 px-4 font-medium">名称</th>
               <th className="py-2.5 px-3 font-medium">搜索地址</th>
@@ -106,7 +110,7 @@ export function SearchEnginesTab() {
                 <td className="py-2.5 px-3 text-xs text-[var(--vn-fg-muted)] vn-mono">
                   {eng.baseUrl}
                 </td>
-                <td className="py-2.5 px-3 text-xs vn-mono">{eng.queryParam}</td>
+                <td className="py-2.5 px-3 text-xs vn-mono"><span className="sm:hidden">参数 </span>{eng.queryParam}</td>
                 <td className="py-2.5 px-3">
                   {eng.enabled ? (
                     <Badge tone="success">启用</Badge>
@@ -116,17 +120,21 @@ export function SearchEnginesTab() {
                 </td>
                 <td className="py-2.5 px-4 text-right whitespace-nowrap">
                   <div className="inline-flex items-center gap-1">
-                    <Button size="sm" variant="ghost" onClick={() => openModal(eng)}>
+                    <Button size="sm" variant="ghost" aria-label={`编辑搜索引擎 ${eng.name}`} onClick={() => openModal(eng)}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
                     <Button
                       size="sm"
-                      variant="danger"
+                      variant="danger" aria-label={`删除搜索引擎 ${eng.name}`}
                       onClick={async () => {
                         if (!window.confirm(`确认删除「${eng.name}」？`)) return;
-                        await api.deleteSearchEngine(eng.id);
-                        toast.success('已删除搜索引擎');
-                        await load();
+                        try {
+                          await api.deleteSearchEngine(eng.id);
+                          toast.success('已删除搜索引擎');
+                          await load();
+                        } catch (err) {
+                          toast.error((err as Error).message || '操作失败，请重试');
+                        }
                       }}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -159,7 +167,7 @@ export function SearchEnginesTab() {
             <Input value={name} onChange={(e) => setName(e.target.value)} required />
           </Field>
           <Field label="基础搜索 URL *" hint="例如：https://www.google.com/search">
-            <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} required />
+            <Input type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} required />
           </Field>
           <Field label="查询参数名 *" hint="例如：q 或 wd">
             <Input value={queryParam} onChange={(e) => setQueryParam(e.target.value)} required />

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.3.3] - 2026-12-16
+
+- 首页和后台改善了手机布局、触屏操作、中文输入法、键盘导航、登录返回和加载失败重试。
+- 批量操作只处理当前筛选结果。删除分类时保留下级内容的隐藏状态。整站还原失败会回滚。
+- 浏览器扩展的同步预览不会创建目录。同步记录按站点和目录隔离，手动同步删除前需要确认。升级旧版本请先关闭自动同步并检查预览，详见[升级说明](docs/extension-install.md)。
+
 ## [3.3.0] - 2026-12-14
 
 ### 🔐 Security & Ops Hardening

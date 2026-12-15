@@ -8,6 +8,7 @@ import tailwindcss from '@tailwindcss/vite';
 function cleanStaleAssetsPlugin(): Plugin {
   return {
     name: 'van-nav-clean-stale-assets',
+    apply: 'build',
     buildStart() {
       const assetsDir = path.resolve(__dirname, '../../public/assets');
       if (fs.existsSync(assetsDir)) {

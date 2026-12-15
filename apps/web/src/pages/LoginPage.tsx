@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Compass, Lock } from 'lucide-react';
 import { Button, Field, Input } from '@van-nav/ui';
 import { api, setAuthToken, setCachedAdminPath } from '../lib/api.ts';
@@ -7,6 +7,7 @@ import { useToast } from '../lib/toast.tsx';
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const returnTo = useLocation().state?.returnTo;
   const toast = useToast();
   const [name, setName] = useState('admin');
   const [password, setPassword] = useState('');
@@ -24,7 +25,9 @@ export function LoginPage() {
       const adminPath = res.adminPath || '/admin';
       setCachedAdminPath(adminPath);
       toast.success('登录成功');
-      navigate(`${adminPath}/tools`, { replace: true });
+      const resume = typeof returnTo === 'string' &&
+        (returnTo === '/' || returnTo.startsWith(`${adminPath}/`));
+      navigate(resume ? returnTo : `${adminPath}/tools`, { replace: true });
     } catch (err) {
       toast.error((err as Error).message || '用户名或密码错误');
     } finally {

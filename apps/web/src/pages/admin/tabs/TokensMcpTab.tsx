@@ -9,6 +9,7 @@ export function TokensMcpTab() {
   const { data, refresh } = useAdminData();
   const toast = useToast();
   const [name, setName] = useState('');
+  const [revealed, setRevealed] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const tokens = data?.tokens ?? [];
@@ -31,11 +32,12 @@ export function TokensMcpTab() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim()) return toast.error('请输入 Token 备注名称');
     try {
       setCreating(true);
       await api.addApiToken(name.trim());
       setName('');
+      setRevealed(false);
       toast.success('已创建 API Token');
       await refresh();
     } catch (err) {
@@ -46,8 +48,12 @@ export function TokensMcpTab() {
   };
 
   const copyText = async (text: string, label: string) => {
-    await navigator.clipboard.writeText(text);
-    toast.success(`已复制${label}`);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`已复制${label}`);
+    } catch (err) {
+      toast.error('复制失败，请检查剪贴板权限');
+    }
   };
 
   return (
@@ -85,7 +91,7 @@ export function TokensMcpTab() {
                 <Badge tone="success">生效中</Badge>
               </div>
               <div className="text-xs vn-mono text-[var(--vn-fg-subtle)] truncate max-w-xl">
-                {tk.value}
+                {revealed ? tk.value : '••••••••' + tk.value.slice(-4)}
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -95,12 +101,16 @@ export function TokensMcpTab() {
               </Button>
               <Button
                 size="sm"
-                variant="danger"
+                variant="danger" aria-label={`吊销 Token ${tk.name}`}
                 onClick={async () => {
                   if (!window.confirm(`确认吊销 Token「${tk.name}」？`)) return;
-                  await api.deleteApiToken(tk.id);
-                  toast.success('已吊销 Token');
-                  await refresh();
+                  try {
+                    await api.deleteApiToken(tk.id);
+                    toast.success('已吊销 Token');
+                    await refresh();
+                  } catch (err) {
+                    toast.error((err as Error).message || '操作失败，请重试');
+                  }
                 }}
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -117,7 +127,7 @@ export function TokensMcpTab() {
 
       {/* MCP Configuration Card */}
       <div className="vn-surface p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold">MCP Streamable HTTP 客户端配置（v3.0 · 10 个内置工具）</h3>
             <p className="text-xs text-[var(--vn-fg-muted)]">
@@ -128,13 +138,18 @@ export function TokensMcpTab() {
               <code className="vn-mono">import_bookmarks_html</code> / <code className="vn-mono">get_sync_state</code>
             </p>
           </div>
+          {tokens.length > 0 && (
+            <Button size="sm" aria-pressed={revealed} onClick={() => setRevealed(!revealed)}>
+              {revealed ? '隐藏令牌' : '显示令牌'}
+            </Button>
+          )}
           <Button size="sm" variant="outline" onClick={() => copyText(mcpHttpConfig, 'MCP 配置')}>
             <Copy className="h-3.5 w-3.5" />
             复制配置
           </Button>
         </div>
         <pre className="p-3.5 rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)] text-xs vn-mono overflow-x-auto text-[var(--vn-fg)]">
-          {mcpHttpConfig}
+          {revealed || !tokens.length ? mcpHttpConfig : mcpHttpConfig.replace(sampleToken, '••••••••')}
         </pre>
       </div>
     </div>

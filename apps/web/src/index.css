@@ -26,3 +26,55 @@ body {
 .vn-mono {
   font-family: var(--vn-font-mono);
 }
+
+/* The custom clear button also returns keyboard focus to search. */
+.vn-home-search::-webkit-search-cancel-button { display: none; }
+
+@media (hover: none), (pointer: coarse) {
+  .vn-card-actions {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+    margin-top: .5rem;
+    justify-content: flex-end;
+    box-shadow: none;
+    border: none;
+    background: transparent;
+  }
+  .vn-card-actions > * {
+    display: grid;
+    place-items: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+
+/* Keep row actions in reach without horizontal scrolling on phones. */
+@media (width < 40rem) {
+  .vn-admin-table, .vn-admin-table tbody { display: block; }
+  .vn-admin-table thead { display: none; }
+  .vn-tools thead { display: block; }
+  .vn-tools thead th:not(:first-child) { display: none; }
+  .vn-tools thead th:first-child { display: flex; align-items: center; gap: .5rem; width: auto; }
+  .vn-tools thead th:first-child::after { content: "全选当前列表"; }
+  .vn-admin-table tbody tr {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .45rem .75rem;
+    padding: .875rem;
+  }
+  .vn-admin-table tbody td {
+    padding: 0;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .vn-admin-table tbody td[colspan],
+  .vn-admin-table:not(.vn-tools) td:nth-child(2) { width: 100%; }
+  .vn-tools td:nth-child(2) { flex: 1; }
+  .vn-tools td:nth-child(3) { width: 100%; }
+  .vn-admin-table tbody td:last-child { margin-left: auto; }
+  .vn-admin-table button { min-height: 2.5rem; }
+  .vn-admin-table input[type="checkbox"] { width: 1.125rem; height: 1.125rem; }
+}

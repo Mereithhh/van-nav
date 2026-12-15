@@ -93,6 +93,17 @@ function findNodePath(nodes: CatelogTreeNode[], targetId: number | null): Catelo
   return [];
 }
 
+function searchUrl(engine: SearchEngine, query: string) {
+  try {
+    const url = new URL(engine.baseUrl);
+    if (!['https:', 'http:'].includes(url.protocol)) return;
+    url.searchParams.set(engine.queryParam || 'q', query.trim());
+    return url.href;
+  } catch {
+    return;
+  }
+}
+
 export function HomePage() {
   const navigate = useNavigate();
   const toast = useToast();
@@ -114,7 +125,9 @@ export function HomePage() {
     if (raw === 'false') return false;
     return null;
   });
-  const [defaultCatApplied, setDefaultCatApplied] = useState(false);
+  const defaultCatApplied = useRef(false);
+  const themeMenu = useRef<HTMLDivElement>(null);
+  const [loadError, setLoadError] = useState('');
 
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => getSavedThemeMode('system'));
   const [resolvedDark, setResolvedDark] = useState(false);
@@ -130,33 +143,41 @@ export function HomePage() {
   const loadAll = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError('');
       const data = await api.getPublicData();
       if (data.authRequired) {
-        navigate('/login', { replace: true });
+        navigate('/login', { replace: true, state: { returnTo: '/' } });
         return;
+      }
+      if (!data.setting || !Array.isArray(data.tools) || !Array.isArray(data.catelogs)) {
+        throw new Error('服务返回的导航数据不完整');
       }
       setPayload(data);
       if (data.setting?.adminPath) {
         setCachedAdminPath(data.setting.adminPath);
       }
-      if (!defaultCatApplied && data.setting?.defaultCatelogId > 0) {
+      if (!defaultCatApplied.current && data.setting?.defaultCatelogId > 0) {
         if (data.catelogs.some((c) => c.id === data.setting.defaultCatelogId)) {
           setSelectedCatId(data.setting.defaultCatelogId);
         }
-        setDefaultCatApplied(true);
+        defaultCatApplied.current = true;
       }
-      const nextTheme = getSavedThemeMode(data.setting?.defaultTheme || 'system');
-      const nextPreset = getSavedPreset(data.setting?.themePreset || 'classic');
+      const nextTheme = data.setting.hideThemeSwitch
+        ? data.setting.defaultTheme || 'system'
+        : getSavedThemeMode(data.setting.defaultTheme || 'system');
+      const nextPreset = data.setting.hideThemeSwitch
+        ? data.setting.themePreset || 'classic'
+        : getSavedPreset(data.setting.themePreset || 'classic');
       setThemeMode(nextTheme);
       setPreset(nextPreset);
       setLocalOverride(hasLocalPresetOverride());
       setResolvedDark(applyThemeAttributes(nextTheme, nextPreset) === 'dark');
     } catch (err) {
-      toast.error((err as Error).message || '加载导航数据失败');
+      setLoadError((err as Error).message || '加载导航数据失败');
     } finally {
       setLoading(false);
     }
-  }, [defaultCatApplied, navigate, toast]);
+  }, [navigate]);
 
   useEffect(() => {
     loadAll();
@@ -166,6 +187,11 @@ export function HomePage() {
   // Apply document title, favicon, and custom CSS
   useEffect(() => {
     if (!payload?.setting) return;
+    const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    const originalIcon = icon?.href;
+    const previousTitle = document.title;
+    const favicon = payload.setting.favicon?.trim();
+    if (icon && favicon && !/^\/?favicon\.ico$/.test(favicon)) icon.href = favicon;
     document.title = payload.setting.title || 'Van Nav';
 
     const styleId = 'vannav-custom-css';
@@ -180,7 +206,33 @@ export function HomePage() {
     } else if (styleEl) {
       styleEl.remove();
     }
+    return () => {
+      styleEl?.remove();
+      if (icon && originalIcon) icon.href = originalIcon;
+      document.title = previousTitle;
+    };
   }, [payload?.setting]);
+
+  useEffect(() => {
+    if (themeMode !== 'system') return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setResolvedDark(applyThemeAttributes(themeMode, preset) === 'dark');
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, [themeMode, preset]);
+
+  useEffect(() => {
+    if (!presetPopoverOpen) return;
+    const dismiss = (e: Event) => {
+      if (!themeMenu.current?.contains(e.target as Node)) setPresetPopoverOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [presetPopoverOpen]);
 
   const catTree = useMemo(
     () => buildCatelogTree(payload?.catelogs ?? [], payload?.tools ?? []),
@@ -213,7 +265,7 @@ export function HomePage() {
       if (descKeys) {
         const matchById = tool.catelogId != null && descKeys.ids.has(tool.catelogId);
         const matchByName = Boolean(tool.catelog && descKeys.names.has(tool.catelog));
-        if (!matchById && !matchByName) return false;
+        if (tool.catelogId ? !matchById : !matchByName) return false;
       }
       if (selectedTag && !(tool.tags || []).includes(selectedTag)) {
         return false;
@@ -248,7 +300,7 @@ export function HomePage() {
   const siteConfig = payload?.siteConfig;
   const activeManifest = getPresetManifest(preset);
   const isTopNav = activeManifest.layout === 'topnav';
-  const effectiveJumpBlank = jumpBlankOverride ?? (setting?.jumpTargetBlank !== false);
+  const effectiveJumpBlank = (setting?.hideToggleJumpTarget ? null : jumpBlankOverride) ?? (setting?.jumpTargetBlank !== false);
   const effectiveIconMode = siteConfig?.noImageMode ? 'none' : setting?.iconMode || 'cached';
   const compact = Boolean(siteConfig?.compactMode);
   const loggedIn = Boolean(payload?.isLogin || isAuthenticated());
@@ -261,53 +313,6 @@ export function HomePage() {
         : isTopNav
           ? 'max-w-[1200px]'
           : 'max-w-[1440px]';
-
-  // Keyboard shortcuts: instant type-to-search, Cmd/Ctrl+K command palette, Cmd/Ctrl+1..9
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (editingTool || embedTarget) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setPaletteOpen((v) => !v);
-        return;
-      }
-      if (paletteOpen) return;
-
-      const target = e.target as HTMLElement | null;
-      const inInput =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable);
-
-      if ((e.metaKey || e.ctrlKey) && /^[1-9]$/.test(e.key)) {
-        const idx = Number(e.key) - 1;
-        const item = filteredTools[idx];
-        if (item) {
-          e.preventDefault();
-          handleRecordUse(item);
-          const url =
-            !item.url || (networkMode === 'internal' && item.internalUrl)
-              ? item.internalUrl
-              : item.url;
-          window.open(url, '_blank', 'noopener,noreferrer');
-        }
-        return;
-      }
-
-      if (e.key === 'Escape' && query) {
-        setQuery('');
-        return;
-      }
-
-      if (!inInput && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1 && e.key !== ' ') {
-        searchInputRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editingTool, embedTarget, paletteOpen, filteredTools, networkMode, query, handleRecordUse]);
 
   const toggleDark = () => {
     const next: ThemeMode = resolvedDark ? 'light' : 'dark';
@@ -380,13 +385,61 @@ export function HomePage() {
     [effectiveJumpBlank, handleRecordUse, networkMode, setting?.enableIframeEmbed],
   );
 
+  // Keyboard shortcuts: instant type-to-search, Cmd/Ctrl+K command palette, Cmd/Ctrl+1..9
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (editingTool || embedTarget || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+      if (presetPopoverOpen && e.key === 'Escape') {
+        setPresetPopoverOpen(false);
+        themeMenu.current?.querySelector('button')?.focus();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
+      if (paletteOpen) return;
+
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (target === searchInputRef.current && query.trim() && (e.metaKey || e.ctrlKey) && /^[1-9]$/.test(e.key)) {
+        const idx = Number(e.key) - 1;
+        const item = filteredTools[idx];
+        if (item) {
+          e.preventDefault();
+          openToolDirectly(item);
+        }
+        return;
+      }
+
+      if (e.key === 'Escape' && query) {
+        setQuery('');
+        return;
+      }
+
+      if (!inInput && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1 && e.key !== ' ') {
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingTool, embedTarget, paletteOpen, filteredTools, presetPopoverOpen, query, openToolDirectly]);
+
   const handleSearchEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter') return;
+    if (e.key !== 'Enter' || !query.trim() || e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (filteredTools.length > 0) {
       openToolDirectly(filteredTools[0]);
     } else if (query.trim() && engines.length > 0 && payload?.setting?.enableSearchEngine !== false) {
       const primary = engines[0];
-      const url = `${primary.baseUrl}?${encodeURIComponent(primary.queryParam)}=${encodeURIComponent(query.trim())}`;
+      const url = searchUrl(primary, query);
+      if (!url) return toast.error('搜索引擎地址无效');
       window.open(url, '_blank', 'noopener,noreferrer');
     }
   };
@@ -397,6 +450,7 @@ export function HomePage() {
       <div key={node.id} className="space-y-0.5">
         <button
           type="button"
+          aria-pressed={active}
           onClick={() => setSelectedCatId(active ? null : node.id)}
           style={{ paddingLeft: `${10 + node.depth * 14}px` }}
           className={cn(
@@ -420,12 +474,13 @@ export function HomePage() {
   };
 
   const renderToolbar = () => (
-    <div className="flex items-center gap-1.5 shrink-0">
+    <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
       {hasInternalUrls && (
         <Button
           size="sm"
           variant={networkMode === 'internal' ? 'primary' : 'outline'}
           onClick={toggleNetworkMode}
+          aria-pressed={networkMode === 'internal'}
           title="切换外网/内网访问地址"
         >
           {networkMode === 'internal' ? (
@@ -443,6 +498,7 @@ export function HomePage() {
           variant="outline"
           onClick={toggleJumpBlank}
           title={effectiveJumpBlank ? '当前：新标签页打开（点击切换当前页）' : '当前：当前页跳转（点击切换新标签）'}
+          aria-pressed={effectiveJumpBlank}
           data-testid="toggle-jump-target-btn"
         >
           {effectiveJumpBlank ? (
@@ -455,19 +511,20 @@ export function HomePage() {
       )}
 
       {/* Theme preset switcher */}
-      <div className="relative">
+      {!setting?.hideThemeSwitch && <div ref={themeMenu} className="sm:relative">
         <Button
           size="icon"
           variant="ghost"
           title="更换主题风格"
           aria-label="切换设计风格"
+          aria-expanded={presetPopoverOpen}
           data-testid="theme-switcher-btn"
           onClick={() => setPresetPopoverOpen((o) => !o)}
         >
           <Palette className="h-4 w-4" />
         </Button>
         {presetPopoverOpen && (
-          <div className="absolute right-0 mt-2 w-64 p-2 vn-surface bg-[var(--vn-surface-elevated)] shadow-[var(--vn-shadow-lg)] z-40 space-y-1">
+          <div className="absolute max-sm:right-4 max-sm:top-full sm:right-0 mt-2 w-64 max-h-[70dvh] overflow-y-auto p-2 vn-surface bg-[var(--vn-surface-elevated)] shadow-[var(--vn-shadow-lg)] z-40 space-y-1">
             <div className="px-2 py-1 flex items-center justify-between text-[11px] font-medium text-[var(--vn-fg-subtle)]">
               <span>切换主题系统</span>
               {localOverride && (
@@ -485,6 +542,7 @@ export function HomePage() {
               <button
                 key={p.id}
                 type="button"
+                aria-pressed={preset === p.id}
                 data-testid={`quick-preset-${p.id}`}
                 onClick={() => selectPreset(p.id)}
                 className={cn(
@@ -513,7 +571,7 @@ export function HomePage() {
             ))}
           </div>
         )}
-      </div>
+      </div>}
 
       {!setting?.hideThemeSwitch && (
         <Button
@@ -521,6 +579,7 @@ export function HomePage() {
           variant="ghost"
           onClick={toggleDark}
           title={resolvedDark ? '切换浅色模式' : '切换暗色模式'}
+          aria-pressed={resolvedDark}
           aria-label="切换明暗主题"
         >
           {resolvedDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -530,6 +589,7 @@ export function HomePage() {
       {!setting?.hideAdmin && (
         <Link
           to={loggedIn ? `${adminHref}/tools` : '/login'}
+          aria-label={loggedIn ? '管理后台' : '登录'}
           data-testid="admin-entry-link"
           className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium rounded-[var(--vn-radius-sm)] border border-[var(--vn-border)] bg-[var(--vn-surface)] text-[var(--vn-fg)] hover:bg-[var(--vn-surface-hover)] transition-colors"
         >
@@ -541,25 +601,26 @@ export function HomePage() {
   );
 
   const renderSearchBox = (centered = false) => (
-    <div className={cn('relative w-full', centered ? 'max-w-xl mx-auto' : 'flex-1 max-w-xl')}>
+    <div className={cn('relative w-full', centered ? 'max-w-xl mx-auto' : 'order-last basis-full sm:order-none sm:flex-1 sm:max-w-xl min-w-0')}>
       <Search className="h-4 w-4 text-[var(--vn-fg-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
       <input
         ref={searchInputRef}
         type="search"
+        aria-label="搜索书签和工具"
         data-testid="home-search-input"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={handleSearchEnter}
-        placeholder="直接敲字搜索书签、拼音首字母、标签、短链… (⌘K)"
+        placeholder="搜索书签、标签或短链"
         className={cn(
-          'w-full pl-10 pr-16 text-sm bg-[var(--vn-bg-subtle)] text-[var(--vn-fg)] placeholder:text-[var(--vn-fg-subtle)] border border-[var(--vn-border)] vn-focus-ring transition-all',
+          'vn-home-search w-full pl-10 pr-16 text-base sm:text-sm bg-[var(--vn-bg-subtle)] text-[var(--vn-fg)] placeholder:text-[var(--vn-fg-subtle)] border border-[var(--vn-border)] vn-focus-ring transition-all',
           centered ? 'h-11 rounded-[var(--vn-radius-md)]' : 'h-10 rounded-[var(--vn-radius-pill)]',
         )}
       />
       {query ? (
         <button
           type="button"
-          onClick={() => setQuery('')}
+          onClick={() => { setQuery(''); searchInputRef.current?.focus(); }}
           aria-label="清空搜索"
           className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--vn-fg-subtle)] hover:text-[var(--vn-fg)] cursor-pointer"
         >
@@ -570,10 +631,10 @@ export function HomePage() {
           type="button"
           data-testid="open-command-palette-btn"
           onClick={() => setPaletteOpen(true)}
-          title="打开 ⌘K 命令面板"
-          className="vn-mono hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] rounded border border-[var(--vn-border)] bg-[var(--vn-surface)] text-[var(--vn-fg-subtle)] hover:text-[var(--vn-accent)] hover:border-[var(--vn-accent)]/50 absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer transition-colors"
+          aria-label="打开命令面板" title="打开命令面板 (Ctrl / ⌘ + K)"
+          className="vn-mono inline-flex min-h-7 sm:min-h-0 items-center px-1.5 py-0.5 text-[11px] rounded border border-[var(--vn-border)] bg-[var(--vn-surface)] text-[var(--vn-fg-subtle)] hover:text-[var(--vn-accent)] hover:border-[var(--vn-accent)]/50 absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer transition-colors"
         >
-          ⌘K
+          <span className="sm:hidden">命令</span><span className="hidden sm:inline">{/Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</span>
         </button>
       )}
     </div>
@@ -596,6 +657,7 @@ export function HomePage() {
         <div className="flex items-center justify-center flex-wrap gap-2">
           <button
             type="button"
+            aria-pressed={selectedCatId === null}
             onClick={() => setSelectedCatId(null)}
             className={cn(
               'px-3.5 py-1.5 text-sm rounded-[var(--vn-radius-sm)] border transition-colors cursor-pointer',
@@ -612,9 +674,10 @@ export function HomePage() {
               <button
                 key={root.id}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => setSelectedCatId(selectedCatId === root.id ? null : root.id)}
                 className={cn(
-                  'inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm rounded-[var(--vn-radius-sm)] border transition-colors cursor-pointer',
+                  'max-w-full break-all inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm rounded-[var(--vn-radius-sm)] border transition-colors cursor-pointer',
                   isActive
                     ? 'bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] border-transparent font-medium'
                     : 'bg-[var(--vn-surface)] text-[var(--vn-fg-muted)] border-[var(--vn-border)] hover:border-[var(--vn-border-strong)] hover:text-[var(--vn-fg)]',
@@ -637,9 +700,10 @@ export function HomePage() {
                 <button
                   key={child.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setSelectedCatId(selectedCatId === child.id ? parent.id : child.id)}
                   className={cn(
-                    'px-2.5 py-1 text-xs rounded-[var(--vn-radius-sm)] border transition-colors cursor-pointer',
+                    'max-w-full truncate px-2.5 py-1 text-xs rounded-[var(--vn-radius-sm)] border transition-colors cursor-pointer',
                     active
                       ? 'bg-[var(--vn-accent-soft)] text-[var(--vn-accent)] border-[var(--vn-accent)]/40 font-medium'
                       : 'bg-[var(--vn-bg-subtle)] text-[var(--vn-fg-muted)] border-[var(--vn-border)] hover:text-[var(--vn-fg)]',
@@ -670,9 +734,10 @@ export function HomePage() {
               <button
                 key={tag}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setSelectedTag(active ? null : tag)}
                 className={cn(
-                  'px-2.5 py-1 text-xs rounded-[var(--vn-radius-pill)] border transition-colors cursor-pointer',
+                  'max-w-full truncate px-2.5 py-1 text-xs rounded-[var(--vn-radius-pill)] border transition-colors cursor-pointer',
                   active
                     ? 'bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] border-transparent font-medium'
                     : 'bg-[var(--vn-surface)] text-[var(--vn-fg-muted)] border-[var(--vn-border)] hover:border-[var(--vn-border-strong)] hover:text-[var(--vn-fg)]',
@@ -682,7 +747,7 @@ export function HomePage() {
               </button>
             );
           })}
-          {(selectedTag || selectedCatId !== null || query) && (
+          {filteredTools.length > 0 && (selectedTag || selectedCatId !== null || query) && (
             <button
               type="button"
               onClick={() => {
@@ -707,7 +772,7 @@ export function HomePage() {
           {engines.map((eng) => (
             <a
               key={eng.id}
-              href={`${eng.baseUrl}?${encodeURIComponent(eng.queryParam)}=${encodeURIComponent(query.trim())}`}
+              href={searchUrl(eng, query)}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-[var(--vn-radius-sm)] bg-[var(--vn-bg-subtle)] text-[var(--vn-fg)] hover:bg-[var(--vn-accent-soft)] hover:text-[var(--vn-accent)] transition-colors"
@@ -776,10 +841,22 @@ export function HomePage() {
             />
           ))}
         </div>
+      ) : loadError ? (
+        <div role="alert" className="vn-surface p-8 text-center space-y-3">
+          <p className="text-sm break-words">加载导航失败 · {loadError}</p>
+          <Button variant="outline" onClick={loadAll}>重新加载</Button>
+        </div>
       ) : filteredTools.length === 0 ? (
         <div className="vn-surface py-16 text-center space-y-3">
           <p className="text-sm text-[var(--vn-fg-muted)]">没有匹配的书签或工具</p>
-          {loggedIn && (
+          {query || selectedCatId != null || selectedTag ? (
+            <Button variant="outline" onClick={() => {
+              setQuery('');
+              setSelectedCatId(null);
+              setSelectedTag(null);
+              searchInputRef.current?.focus();
+            }}>清除筛选</Button>
+          ) : loggedIn && (
             <Link
               to={`${adminHref}/tools`}
               className="inline-flex items-center gap-1.5 text-xs text-[var(--vn-accent)] hover:underline"
@@ -829,12 +906,12 @@ export function HomePage() {
         /* Classic / Editorial / Glass: clean top header + centered hero search + horizontal categories */
         <>
           <header className="w-full border-b border-[var(--vn-border)]/70 bg-[var(--vn-surface)]/75 backdrop-blur-md sticky top-0 z-30">
-            <div className={cn(containerWidthClass, 'mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4')}>
-              <div className="flex items-center gap-2 shrink-0">
-                <div className="h-7 w-7 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] flex items-center justify-center">
+            <div className={cn(containerWidthClass, 'mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-1 sm:gap-4')}>
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="shrink-0 h-7 w-7 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] flex items-center justify-center">
                   <Compass className="h-4 w-4" />
                 </div>
-                <span className="vn-display font-semibold text-base tracking-tight text-[var(--vn-fg)]">
+                <span className="vn-display truncate font-semibold text-base tracking-tight text-[var(--vn-fg)]">
                   {setting?.title || 'Van Nav'}
                 </span>
               </div>
@@ -859,12 +936,12 @@ export function HomePage() {
         /* Studio / Terminal: sticky command bar + left nested category tree sidebar */
         <>
           <header className="sticky top-0 z-30 border-b border-[var(--vn-border)] bg-[var(--vn-surface)]/85 backdrop-blur-md">
-            <div className={cn(containerWidthClass, 'mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4')}>
-              <div className="flex items-center gap-2.5 shrink-0">
-                <div className="h-8 w-8 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] flex items-center justify-center shadow-[var(--vn-shadow-sm)]">
+            <div className={cn(containerWidthClass, 'mx-auto px-4 sm:px-6 py-2 sm:py-0 sm:h-16 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-4')}>
+              <div className="flex items-center gap-2.5 min-w-0 max-sm:flex-1 sm:max-w-[24%]">
+                <div className="shrink-0 h-8 w-8 rounded-[var(--vn-radius-sm)] bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] flex items-center justify-center max-[360px]:hidden shadow-[var(--vn-shadow-sm)]">
                   <Compass className="h-4 w-4" />
                 </div>
-                <span className="vn-display font-semibold text-base tracking-tight text-[var(--vn-fg)] hidden sm:inline">
+                <span className="vn-display truncate font-semibold text-base tracking-tight text-[var(--vn-fg)]">
                   {setting?.title || 'Van Nav'}
                 </span>
               </div>
@@ -893,6 +970,7 @@ export function HomePage() {
                   </div>
                   <button
                     type="button"
+                    aria-pressed={selectedCatId === null}
                     onClick={() => setSelectedCatId(null)}
                     className={cn(
                       'w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-[var(--vn-radius-sm)] transition-colors cursor-pointer',
@@ -904,7 +982,7 @@ export function HomePage() {
                     <span>全部工具</span>
                     <span className="vn-mono text-[11px] opacity-70">{payload?.tools.length ?? 0}</span>
                   </button>
-                  <div className="max-h-[42vh] lg:max-h-[calc(100vh-12rem)] overflow-y-auto space-y-0.5 pt-1 pb-2">
+                  <div className="max-h-[22dvh] lg:max-h-[calc(100vh-12rem)] overflow-y-auto space-y-0.5 pt-1 pb-2">
                     {catTree.map(renderSidebarCategoryItem)}
                   </div>
                 </div>
@@ -953,6 +1031,9 @@ export function HomePage() {
             resolvedDark={resolvedDark}
             effectiveJumpBlank={effectiveJumpBlank}
             activePreset={preset}
+            hideTheme={setting?.hideThemeSwitch}
+            hideAdmin={setting?.hideAdmin}
+            hideJump={setting?.hideToggleJumpTarget}
             iconMode={effectiveIconMode}
             faviconFallback={setting?.faviconFallback || 'letter'}
             loggedIn={loggedIn}

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight, FolderPlus, Pencil, Trash2 } from 'lucide-react';
-import { buildCatelogTree, flattenCatelogTree, type Catelog } from '@van-nav/contracts';
+import { collectDescendantKeys, buildCatelogTree, flattenCatelogTree, type Catelog } from '@van-nav/contracts';
 import { Badge, Button, Field, Input, Modal, Select, Switch } from '@van-nav/ui';
 import { api } from '../../../lib/api.ts';
 import { useToast } from '../../../lib/toast.tsx';
@@ -21,6 +21,9 @@ export function CategoriesTab() {
   const catelogs = data?.catelogs ?? [];
   const tools = data?.tools ?? [];
 
+  const excludedParents = useMemo(() => editing
+    ? collectDescendantKeys(buildCatelogTree(catelogs), editing.id).ids
+    : new Set<number>(), [editing, catelogs]);
   const flatNodes = useMemo(
     () => flattenCatelogTree(buildCatelogTree(catelogs, tools)),
     [catelogs, tools],
@@ -46,8 +49,11 @@ export function CategoriesTab() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim()) return toast.error('请输入分类名称');
     const pid = parentId ? Number(parentId) : null;
+    if (catelogs.some((c) => c.id !== editing?.id && (c.parentId || null) === pid && c.name === name.trim())) {
+      return toast.error('该层级已有同名分类');
+    }
     try {
       setSaving(true);
       if (editing) {
@@ -93,8 +99,8 @@ export function CategoriesTab() {
       </div>
 
       <div className="vn-surface overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
+        <table className="vn-admin-table vn-categories w-full text-left border-collapse">
+          <thead className="whitespace-nowrap">
             <tr className="border-b border-[var(--vn-border)] text-xs text-[var(--vn-fg-subtle)] bg-[var(--vn-bg-subtle)]/50">
               <th className="py-2.5 px-4 font-medium">分类层级</th>
               <th className="py-2.5 px-3 font-medium">完整路径</th>
@@ -113,7 +119,7 @@ export function CategoriesTab() {
                 <td className="py-2.5 px-4">
                   <div
                     className="flex items-center gap-1.5 text-sm font-medium text-[var(--vn-fg)]"
-                    style={{ paddingLeft: `${node.depth * 20}px` }}
+                    style={{ paddingLeft: `${Math.min(node.depth, 5) * 20}px` }}
                   >
                     {node.depth > 0 && (
                       <ChevronRight className="h-3.5 w-3.5 text-[var(--vn-fg-subtle)]" />
@@ -122,8 +128,8 @@ export function CategoriesTab() {
                   </div>
                 </td>
                 <td className="py-2.5 px-3 text-xs text-[var(--vn-fg-muted)]">{node.path}</td>
-                <td className="py-2.5 px-3 text-xs vn-mono">{node.toolCount}</td>
-                <td className="py-2.5 px-3 text-xs vn-mono">{node.sort}</td>
+                <td className="py-2.5 px-3 text-xs vn-mono"><span className="sm:hidden">工具 </span>{node.toolCount}</td>
+                <td className="py-2.5 px-3 text-xs vn-mono"><span className="sm:hidden">排序 </span>{node.sort}</td>
                 <td className="py-2.5 px-3">
                   {node.hide ? <Badge tone="warning">隐藏</Badge> : <Badge tone="success">公开</Badge>}
                 </td>
@@ -137,17 +143,21 @@ export function CategoriesTab() {
                     >
                       <FolderPlus className="h-3.5 w-3.5" />
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => openEdit(node)}>
+                    <Button size="sm" variant="ghost" aria-label={`编辑分类 ${node.path}`} onClick={() => openEdit(node)}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
                     <Button
                       size="sm"
-                      variant="danger"
+                      variant="danger" aria-label={`删除分类 ${node.path}`}
                       onClick={async () => {
-                        if (!window.confirm(`确认删除分类「${node.name}」？`)) return;
-                        await api.deleteCatelog(node.id);
-                        toast.success('已删除分类');
-                        await refresh();
+                        if (!window.confirm(`删除「${node.path}」？子分类和书签将上移一级，根分类下的直属书签将变为未分类。隐藏内容会保持隐藏。`)) return;
+                        try {
+                          await api.deleteCatelog(node.id);
+                          toast.success('已删除分类');
+                          await refresh();
+                        } catch (err) {
+                          toast.error((err as Error).message || '操作失败，请重试');
+                        }
                       }}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -190,7 +200,7 @@ export function CategoriesTab() {
             <Select value={parentId} onChange={(e) => setParentId(e.target.value)}>
               <option value="">（无 — 作为顶级分类）</option>
               {flatNodes
-                .filter((c) => !editing || c.id !== editing.id)
+                .filter((c) => !excludedParents.has(c.id))
                 .map((c) => (
                   <option key={c.id} value={String(c.id)}>
                     {'— '.repeat(c.depth)}
