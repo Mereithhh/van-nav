@@ -158,6 +158,7 @@ export default defineBackground(() => {
   browser.storage.onChanged.addListener((changes) => {
     if (changes.vn_ext_config) {
       configureAutoSyncAlarm();
+      cachedTools = [];
       cacheUpdatedAt = 0;
     }
   });

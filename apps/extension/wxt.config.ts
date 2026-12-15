@@ -8,10 +8,14 @@ export default defineConfig({
   }),
   manifest: ({ browser }) => ({
     name: 'Van Nav — 智能导航与书签同步',
-    description: '一键收藏网页、地址栏快捷检索 (vn)、跨浏览器（Chrome/Edge/Firefox/Safari）多级书签双向增量同步。',
-    version: '3.3.0',
-    permissions: ['storage', 'activeTab', 'tabs', 'bookmarks', 'contextMenus', 'alarms'],
-    host_permissions: ['<all_urls>'],
+    description: '连接自建 Van Nav，一键收藏网页，在地址栏输入 vn 搜索，并在多台设备间同步指定文件夹内的书签。',
+    version: '3.3.1',
+    // Chrome uses Van Nav's CORS support and grants activeTab on user gestures.
+    permissions: [
+      'storage', 'activeTab', 'bookmarks', 'contextMenus', 'alarms',
+      ...(browser === 'chrome' ? [] : ['tabs']),
+    ],
+    ...(browser === 'chrome' ? {} : { host_permissions: ['<all_urls>'] }),
     omnibox: { keyword: 'vn' },
     commands: {
       'quick-save-tab': {

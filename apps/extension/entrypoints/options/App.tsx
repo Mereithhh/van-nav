@@ -71,7 +71,7 @@ export default function App() {
         text: `连接成功：${res.data?.title}（${res.data?.catelogCount} 个分类 · ${res.data?.toolCount} 条书签 · rev #${res.data?.revision}）`,
       });
     } catch (err) {
-      setNotice({ ok: false, text: `配置已保存，但连通测试失败：${(err as Error).message}` });
+      setNotice({ ok: false, text: `配对失败：${(err as Error).message}` });
     } finally {
       setTesting(false);
     }
@@ -154,7 +154,11 @@ export default function App() {
       <form onSubmit={handleSaveAndTest} className="space-y-6">
         <section className="vn-surface p-5 space-y-4">
           <h2 className="text-sm font-semibold">服务连接配置</h2>
-          <Field label="Van Nav 服务地址 (BaseURL) *" hint="例如 https://nav.example.com（无需结尾斜杠）">
+          <p className="text-xs text-[var(--vn-fg-muted)]">
+            令牌保存在本机。收藏和同步会将所选网页或同步目录内的书签发送到下方实例，其他人可能在实例上看到它们。
+            <a className="underline" href="https://github.com/Mereithhh/van-nav/blob/master/docs/extension-privacy.md" target="_blank" rel="noreferrer">隐私政策</a>
+          </p>
+          <Field label="Van Nav 服务地址 (BaseURL) *" hint="例如 https://nav.example.com（请使用可信的 HTTPS 服务）">
             <Input
               data-testid="ext-input-baseurl"
               value={cfg.baseUrl}

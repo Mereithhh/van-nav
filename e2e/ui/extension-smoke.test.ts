@@ -42,6 +42,13 @@ test('[P1] unpacked Chrome MV3 extension pairs with Van Nav and executes two-way
       // Open extension Options page, pair with isolated server, test connection, and run sync
       const page = await context.newPage();
       await page.goto(`chrome-extension://${extId}/options.html`);
+      const manifest = JSON.parse(await fs.readFile(path.join(extPath, 'manifest.json'), 'utf8'));
+      expect(manifest.host_permissions ?? []).toEqual([]);
+      expect(manifest.permissions).not.toContain('tabs');
+      await page.getByTestId('ext-input-baseurl').fill('http://nav.example.com');
+      await page.getByTestId('ext-input-token').fill('example');
+      await page.getByTestId('ext-save-test-btn').click();
+      await expect(page.getByTestId('ext-options-notice')).toContainText('请使用 HTTPS');
       await page.getByTestId('ext-input-baseurl').fill(server.baseUrl);
       await page.getByTestId('ext-input-token').fill(apiToken);
       await page.getByTestId('ext-save-test-btn').click();
@@ -52,6 +59,12 @@ test('[P1] unpacked Chrome MV3 extension pairs with Van Nav and executes two-way
       const popup = await context.newPage();
       await popup.goto(`chrome-extension://${extId}/popup.html`);
       await popup.getByTestId('ext-tab-sync').click();
+      await popup.getByRole('button', { name: '预览变更' }).click();
+      await expect(popup.getByText(/差异预览/)).toBeVisible();
+      if (process.env.VAN_NAV_CAPTURE_DIR) {
+        await popup.setViewportSize({ width: 380, height: 470 });
+        await popup.screenshot({ path: path.join(process.env.VAN_NAV_CAPTURE_DIR, 'sync.png'), fullPage: true });
+      }
       await popup.getByTestId('ext-sync-now-btn').click();
       await expect(popup.getByText(/同步完成/)).toBeVisible();
     } finally {

@@ -63,6 +63,18 @@ export async function getExtensionConfig(): Promise<ExtensionConfig> {
   return merged;
 }
 
+function validateServer(raw: string) {
+  if (!import.meta.env.CHROME) return;
+  const url = new URL(raw);
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
+    throw new Error('请使用 HTTPS 服务地址，仅本机回环地址允许 HTTP');
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error('服务地址不能包含账号、密码、查询参数或片段');
+  }
+}
+
 export async function saveExtensionConfig(patch: Partial<ExtensionConfig>): Promise<ExtensionConfig> {
   const current = await getExtensionConfig();
   const next: ExtensionConfig = {
@@ -70,6 +82,7 @@ export async function saveExtensionConfig(patch: Partial<ExtensionConfig>): Prom
     ...patch,
     baseUrl: patch.baseUrl !== undefined ? normalizeBaseUrl(patch.baseUrl) : current.baseUrl,
   };
+  if (next.baseUrl) validateServer(next.baseUrl);
   await browser.storage.local.set({ [CONFIG_KEY]: next });
   return next;
 }
@@ -88,9 +101,12 @@ export async function saveSyncStore(store: ExtensionSyncStateStore): Promise<voi
 }
 
 export function createClientFromConfig(cfg: ExtensionConfig) {
+  validateServer(cfg.baseUrl);
   return createVanNavClient({
     baseUrl: cfg.baseUrl,
     getToken: () => cfg.token,
+    // Never forward bookmark payloads through an API redirect to a different server.
+    fetchImpl: (input, init) => fetch(input, { ...init, redirect: 'error' }),
   });
 }
 

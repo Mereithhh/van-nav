@@ -25,6 +25,8 @@ Van Nav 官方配套扩展支持 **Chrome、Edge、Brave、Arc、Vivaldi、Firef
 
 ### 1. Chrome / Brave / Arc / Vivaldi
 
+从 Chrome 扩展 3.3.1 起，远程实例必须使用 HTTPS，只有本机的 localhost、127.0.0.1 和 [::1] 可使用 HTTP。请填写最终服务地址，确保反向代理允许 Van Nav API 的跨域请求并保留授权头。每台设备需单独配对。详见[扩展隐私政策](extension-privacy.md)。
+
 1. 将下载的 `van-navextension-*-chrome.zip` 解压到一个长期保留的文件夹（例如 `~/Applications/van-nav-ext-chrome/`）。
 2. 在浏览器地址栏打开 `chrome://extensions/`（Brave 为 `brave://extensions/`，Arc 为 `arc://extensions/`）。
 3. 打开页面右上角的 **「开发者模式」** 开关。
@@ -102,5 +104,5 @@ Safari 扩展需通过 Xcode 封装为原生 App 容器：
 ## 常见问题排查
 
 - **升级新版本扩展会丢失配置吗？** 只要用新解压的文件覆盖原目录并在 `chrome://extensions/` 点击刷新按钮，本地配对信息和同步快照都会完整保留。
-- **内网 HTTP 地址或自签名 HTTPS 连不上？** 确保浏览器的地址栏能先直接访问你的 Van Nav 服务；如果是自签名证书，先在浏览器新标签页打开一次 Van Nav 并信任证书后再点「保存并测试连接」。
+- **内网 HTTP 地址或自签名 HTTPS 连不上？** Chrome 扩展 3.3.1 起请为内网实例配置浏览器信任的 HTTPS 证书，或在同一设备上使用本机回环地址。
 - **遇到 401 提示？** 检查后台对应 API Token 是否被删除或吊销，重新创建并粘贴配对 JSON 即可。
