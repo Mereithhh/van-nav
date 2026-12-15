@@ -14,8 +14,12 @@ requirements.txt
 **/.output
 **/.wxt
 **/data
-**/*.db*
-**/*.sqlite*
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite3
+**/*.sqlite3-*
 **/*.log
 **/reports
 .dev.vars

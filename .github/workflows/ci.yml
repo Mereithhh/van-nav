@@ -114,6 +114,15 @@ jobs:
           docker build -f Dockerfile.vercel -t nav-vercel .
           if timeout 20 docker run --rm -e VAN_NAV_ADMIN_PASSWORD=test-password nav-vercel > startup.log 2>&1; then exit 1; fi
           grep -q VAN_NAV_DB_DSN startup.log
+      - name: Run Vercel image with a disposable MySQL server
+        run: |
+          docker network create cloud
+          docker run -d --network cloud --name db -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE=nav mysql:8.4
+          timeout 90 docker logs -f db 2>&1 | grep -m1 'ready for connections.*port: 3306' || docker exec db mysqladmin ping -h127.0.0.1
+          docker run -d --network cloud --name vercel -p 127.0.0.1:8643:80 \
+            -e VAN_NAV_ADMIN_PASSWORD=test-password -e 'VAN_NAV_DB_DSN=root@tcp(db:3306)/nav' nav-vercel
+          curl -fsS --retry 12 --retry-all-errors --retry-delay 1 http://127.0.0.1:8643/healthz | jq -e '.db=="mysql"'
+          curl -fsS -H 'Content-Type: application/json' -d '{"name":"admin","password":"test-password"}' http://127.0.0.1:8643/api/login | jq -e '.success'
       - name: Check Cloudflare Worker and container build
         working-directory: deploy/cloudflare
         run: |
