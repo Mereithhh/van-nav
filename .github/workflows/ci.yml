@@ -87,3 +87,36 @@ jobs:
           mkdir -p public
           echo test > public/index.html
           go test -v -run '^TestCloudMySQL$' .
+
+  cloud-templates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Build Render image and check SQLite persistence
+        run: |
+          set -eu
+          image=$(awk '/^FROM / {print $2; exit}' deploy/cloudflare/Dockerfile)
+          test "$image" = "$(awk '/^FROM / {print $2; exit}' Dockerfile.vercel)"
+          docker build -t "$image" .
+          docker volume create nav-data
+          for pass in first restart; do
+            docker run -d --name nav -p 127.0.0.1:8642:8642 -v nav-data:/app/data \
+              -e PORT=8642 -e VAN_NAV_CLOUD=render -e VAN_NAV_ADMIN_PASSWORD="test-password-$pass" "$image"
+            curl -fsS --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:8642/healthz
+            curl -fsS -H 'Content-Type: application/json' -d '{"name":"admin","password":"test-password-first"}' http://127.0.0.1:8642/api/login | jq -e '.success'
+            docker stop nav && docker rm nav
+          done
+      - name: Build Vercel image and require external storage
+        run: |
+          docker build -f Dockerfile.vercel -t nav-vercel .
+          if timeout 20 docker run --rm -e VAN_NAV_ADMIN_PASSWORD=test-password nav-vercel > startup.log 2>&1; then exit 1; fi
+          grep -q VAN_NAV_DB_DSN startup.log
+      - name: Check Cloudflare Worker and container build
+        working-directory: deploy/cloudflare
+        run: |
+          npm ci
+          npm test
+          npm run check

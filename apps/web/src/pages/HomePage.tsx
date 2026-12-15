@@ -1014,7 +1014,7 @@ export function HomePage() {
                 GitHub
               </a>
             )}
-            <Badge tone="neutral">v3.3</Badge>
+            <Badge tone="neutral">v3.4</Badge>
           </div>
         </div>
       </footer>

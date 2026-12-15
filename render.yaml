@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: van-nav
+    runtime: docker
+    plan: starter
+    numInstances: 1
+    autoDeployTrigger: "off"
+    healthCheckPath: /healthz
+    disk:
+      name: van-nav-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: VAN_NAV_CLOUD
+        value: render
+      - key: PORT
+        value: "6412"
+      - key: VAN_NAV_ADMIN_PASSWORD
+        sync: false

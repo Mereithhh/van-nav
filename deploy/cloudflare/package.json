@@ -1,0 +1,15 @@
+{
+  "name": "van-nav",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "check": "tsc --noEmit --skipLibCheck --strict --types @cloudflare/workers-types --target es2022 --module esnext --moduleResolution bundler index.ts && wrangler deploy --dry-run",
+    "test": "node --test test.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261214.1",
+    "typescript": "5.9.3",
+    "wrangler": "4.173.1"
+  }
+}

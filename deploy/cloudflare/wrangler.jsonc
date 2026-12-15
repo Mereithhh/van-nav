@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "van-nav",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-01",
+  "containers": [
+    {
+      "class_name": "VanNav",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "./Dockerfile" } }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "NAV", "class_name": "VanNav" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VanNav"] }]
+}

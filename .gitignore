@@ -133,3 +133,10 @@ apps/extension/.output/
 apps/extension/.wxt/
 packages/*/dist/
 .DS_Store
+
+# Cloud deployments
+.wrangler/
+.vercel/
+.dev.vars*
+!.dev.vars.example
+!deploy/cloudflare/package-lock.json
