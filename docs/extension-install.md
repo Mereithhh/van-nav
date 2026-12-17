@@ -7,11 +7,17 @@ Van Nav 官方配套扩展支持 **Chrome、Edge、Brave、Arc、Vivaldi、Firef
 
 ---
 
-## 第一步：下载扩展安装包
+## 从 Chrome 应用商店安装
+
+打开 **[Van Nav — 智能导航与书签同步](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)**，点击「添加至 Chrome」。安装完成后，直接跳到[第三步，配对自己的站点](#pairing)。每台设备需要单独配对，Chrome 会自动更新商店版。
+
+远程站点请使用 HTTPS。已手动加载过收藏扩展的用户，请先停用旧副本，避免两份扩展同时同步。
 
 如果要替换 Chrome 新标签页，请另装 [Van Nav 新标签页](newtab.md)。收藏与同步扩展不会改变 Chrome 的主页设置。
 
-前往 [GitHub Releases 最新版本](https://github.com/Mereithhh/van-nav/releases/latest) 下载对应浏览器的压缩包并解压到本地**固定目录**（注意：解压后的文件夹不要删除，浏览器会直接从该目录加载）：
+## 第一步：手动安装时下载扩展包
+
+其他浏览器或需要手动安装的用户，请前往 [GitHub Releases 最新版本](https://github.com/Mereithhh/van-nav/releases/latest) 下载对应浏览器的压缩包并解压到本地**固定目录**（注意：解压后的文件夹不要删除，浏览器会直接从该目录加载）：
 
 | 浏览器 | 下载文件 |
 | --- | --- |
@@ -63,9 +69,11 @@ Safari 扩展需通过 Xcode 封装为原生 App 容器：
 
 ---
 
-## 第三步：一键配对 Van Nav（10 秒完成）
+<a id="pairing"></a>
 
-无需再手动拼接 BaseURL 或担心 Token 填错：
+## 第三步：配对自己的 Van Nav
+
+配对信息包含管理令牌，请只粘贴到自己设备的扩展设置中。
 
 1. 登录你的 Van Nav 网页管理后台 → 进入 **「API Token / MCP」**，创建一个 Token（例如命名 `browser-ext`）。
 2. 进入后台 **「书签导入与同步」**，点击 **「一键复制扩展配对 JSON」**。

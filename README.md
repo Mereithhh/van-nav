@@ -2,6 +2,10 @@
 
 一个现代化、轻量、单二进制开箱即用的个人导航站与跨浏览器书签同步中枢。
 
+**[安装 Chrome 扩展](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)** · [在线体验](https://demo-tools.mereith.com/) · [配对教程](docs/extension-install.md)
+
+浏览时一键收藏网页，在地址栏输入 `vn` 后按空格搜索书签。多台电脑连到同一个自建 Van Nav，即可同步指定文件夹。
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Mereithhh/van-nav)
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FMereithhh%2Fvan-nav&env=VAN_NAV_DB_DSN,VAN_NAV_ADMIN_PASSWORD&envDescription=MySQL%20DSN%20and%20initial%20admin%20password%20%2812-72%20bytes%29%20for%20Van%20Nav&envLink=https%3A%2F%2Fgithub.com%2FMereithhh%2Fvan-nav%2Fblob%2Fmaster%2Fdocs%2Fquick-deploy.md)
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Mereithhh/van-nav/tree/master/deploy/cloudflare)
@@ -95,13 +99,13 @@ docker run -d --name tools -e VAN_NAV_ADMIN_PASSWORD --restart always \
 
 ## 跨浏览器扩展安装与配对
 
-想把 Van Nav 用作 Chrome 新标签页，请下载独立的 `van-nav-newtab-版本号-chrome.zip`。收藏和同步功能请使用 `van-navextension-版本号-chrome.zip`。
+1. 在 [Chrome 应用商店安装 Van Nav](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)，无需解压或开启开发者模式。
+2. 登录自己的 Van Nav 后台，在「API Token / MCP」创建令牌，再到「书签导入与同步」点击「一键复制扩展配对 JSON」。
+3. 打开扩展设置，粘贴配对信息并测试连接。每台电脑单独配对，首次同步前先预览变更，再按需开启自动同步。
 
-完整图文分步教程见 **[docs/extension-install.md](docs/extension-install.md)**（管理后台「书签导入与同步」页也已内置交互式分浏览器教程）：
+[其他浏览器和离线安装教程](docs/extension-install.md) · [GitHub Releases 下载 ZIP](https://github.com/Mereithhh/van-nav/releases/latest)
 
-1. 前往 [GitHub Releases 最新版](https://github.com/Mereithhh/van-nav/releases/latest) 下载对应浏览器压缩包（`chrome.zip` 适用 Chrome/Edge/Brave/Arc，`firefox.zip` 适用 Firefox）并解压到固定目录。
-2. Chrome / Edge 打开 `chrome://extensions/`（或 `edge://extensions/`）→ 开启「开发者模式」→「加载已解压的扩展程序」选中解压目录；Firefox 打开 `about:debugging#/runtime/this-firefox` 载入 `manifest.json`；Safari 在 macOS 运行 `./apps/extension/scripts/package-safari.sh`。
-3. 登录 Van Nav 后台 → **书签导入与同步** → 点击「一键复制扩展配对 JSON」→ 在扩展设置页粘贴解析并测试连接即可开启双向书签同步。
+想在按下 `Ctrl+T` 或 `⌘T` 时打开导航，请另装 [Van Nav 新标签页](docs/newtab.md)。它可以和商店里的收藏同步扩展一起使用。
 
 如需本地从源码构建：
 

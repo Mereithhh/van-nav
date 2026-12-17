@@ -2,7 +2,7 @@
 
 ## 新标签页
 
-1. 从 [GitHub Releases](https://github.com/Mereithhh/van-nav/releases/latest) 下载 `van-nav-newtab-版本号-chrome.zip`，解压到固定目录。它和收藏、同步扩展可以共存，两者各自保存配置。
+1. 从 [GitHub Releases](https://github.com/Mereithhh/van-nav/releases/latest) 下载 `van-nav-newtab-版本号-chrome.zip`，解压到固定目录。它可以和 [Chrome 商店的收藏同步扩展](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)同时使用，两者各自保存配置。
 2. 打开 `chrome://extensions/`，开启开发者模式，点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
 3. 在普通窗口按 `Ctrl+T`（Mac 用 `⌘T`），按 Chrome 提示保留更改。填写 Van Nav 实例的 HTTPS 地址，点击「连接并保存」。本机调试可用 `http://localhost:端口`。
 4. 公开站点可留空 API Token。私有站点需在「管理后台 → API Token / MCP」新建专用令牌。令牌拥有管理权限，使用后新标签页会显示隐藏书签。请勿在共享浏览器中配置令牌。

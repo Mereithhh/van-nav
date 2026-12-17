@@ -17,6 +17,7 @@ import { useAdminData } from '../AdminLayout.tsx';
 
 type BrowserGuideTab = 'chromium' | 'firefox' | 'safari';
 
+const CHROME_STORE_URL = 'https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn';
 const RELEASE_LATEST_URL = 'https://github.com/Mereithhh/van-nav/releases/latest';
 
 export function BookmarksSyncTab() {
@@ -135,7 +136,7 @@ export function BookmarksSyncTab() {
               className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-[var(--vn-radius-sm)] border border-[var(--vn-border)] bg-[var(--vn-surface)] hover:bg-[var(--vn-surface-hover)]"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              下载最新扩展包
+              下载扩展 ZIP
             </a>
             <Button variant="primary" size="sm" onClick={copyPairingConfig}>
               <Copy className="h-3.5 w-3.5" />
@@ -151,7 +152,7 @@ export function BookmarksSyncTab() {
               <BookOpen className="h-3.5 w-3.5 text-[var(--vn-accent)]" />
               分浏览器安装步骤
             </div>
-            <div className="inline-flex items-center gap-1 p-0.5 rounded-[var(--vn-radius-sm)] bg-[var(--vn-surface)] border border-[var(--vn-border)] text-xs">
+            <div className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-[var(--vn-radius-sm)] bg-[var(--vn-surface)] border border-[var(--vn-border)] text-xs">
               {(
                 [
                   ['chromium', 'Chrome / Edge / Brave / Arc'],
@@ -180,13 +181,19 @@ export function BookmarksSyncTab() {
           {guideBrowser === 'chromium' && (
             <ol className="list-decimal list-inside space-y-1.5 text-xs text-[var(--vn-fg-muted)] leading-relaxed">
               <li>
-                前往 GitHub Releases 下载 <code className="vn-mono text-[var(--vn-fg)]">van-navextension-*-chrome.zip</code>，解压到本地<strong>固定目录</strong>（请勿删除该目录）。
-              </li>
-              <li>
-                地址栏打开 <code className="vn-mono text-[var(--vn-fg)]">chrome://extensions/</code>（Edge 为 <code className="vn-mono text-[var(--vn-fg)]">edge://extensions/</code>，Arc 为 <code className="vn-mono text-[var(--vn-fg)]">arc://extensions/</code>）。
-              </li>
-              <li>
-                开启右上角/左侧的 <strong>「开发者模式」</strong>，点击 <strong>「加载已解压的扩展程序」</strong>，选中解压后的目录。
+                <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 text-[var(--vn-accent)]">
+                  从 Chrome 应用商店安装 Van Nav
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+                ，点击「添加至 Chrome」即可。
+                <details className="mt-1">
+                  <summary className="cursor-pointer w-fit">手动安装 ZIP（Chrome / Edge / Brave / Arc）</summary>
+                  <p className="mt-1">
+                    下载 <code className="vn-mono text-[var(--vn-fg)]">van-navextension-*-chrome.zip</code> 并解压到固定目录。
+                    打开浏览器的扩展管理页，开启「开发者模式」，点击「加载已解压的扩展程序」并选中该目录。
+                    已安装商店版的设备无需重复加载。
+                  </p>
+                </details>
               </li>
               <li>
                 点击上方「一键复制扩展配对 JSON」，打开插件设置页粘贴解析并点击「保存并测试连接」。自动同步需另行开启。
