@@ -16,6 +16,7 @@ export interface ToolFormModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingTool: Tool | null;
+  cloningTool?: Tool | null;
   catelogs: Catelog[];
   onCatelogCreated?: () => Promise<void>;
   onSubmit: (payload: AddToolInput & { id?: number }) => Promise<void>;
@@ -25,6 +26,7 @@ export function ToolFormModal({
   open,
   onOpenChange,
   editingTool,
+  cloningTool,
   catelogs,
   onCatelogCreated,
   onSubmit,
@@ -49,22 +51,24 @@ export function ToolFormModal({
   const [openMode, setOpenMode] = useState<OpenMode>('default');
 
   const flatCats = flattenCatelogTree(buildCatelogTree(catelogs));
+  const mode = editingTool ? 'edit' : cloningTool ? 'clone' : 'create';
+  const sourceTool = editingTool ?? cloningTool ?? null;
 
   useEffect(() => {
     if (!open) return;
-    if (editingTool) {
-      setName(editingTool.name);
-      setUrl(editingTool.url);
-      setInternalUrl(editingTool.internalUrl || '');
-      setLogo(editingTool.logo || '');
-      setCatelogId(editingTool.catelogId ? String(editingTool.catelogId) : '');
-      setCatelogName(editingTool.catelog || '');
-      setTags(editingTool.tags || []);
-      setDesc(editingTool.desc || '');
-      setSort(editingTool.sort || 0);
-      setHide(Boolean(editingTool.hide));
-      setShortCode(editingTool.shortCode || '');
-      setOpenMode(editingTool.openMode || 'default');
+    if (sourceTool) {
+      setName(sourceTool.name);
+      setUrl(sourceTool.url);
+      setInternalUrl(sourceTool.internalUrl || '');
+      setLogo(sourceTool.logo || '');
+      setCatelogId(sourceTool.catelogId ? String(sourceTool.catelogId) : '');
+      setCatelogName(sourceTool.catelog || '');
+      setTags([...(sourceTool.tags || [])]);
+      setDesc(sourceTool.desc || '');
+      setSort(sourceTool.sort || 0);
+      setHide(Boolean(sourceTool.hide));
+      setShortCode(mode === 'edit' ? (sourceTool.shortCode || '') : '');
+      setOpenMode(sourceTool.openMode || 'default');
     } else {
       setName('');
       setUrl('');
@@ -80,7 +84,9 @@ export function ToolFormModal({
       setOpenMode('default');
     }
     setTagDraft('');
-  }, [open, editingTool]);
+    setInlineNewCatOpen(false);
+    setInlineNewCatName('');
+  }, [open, editingTool, cloningTool]);
 
   const addTagFromDraft = () => {
     const cleaned = tagDraft
@@ -185,8 +191,10 @@ export function ToolFormModal({
     <Modal
       open={open}
       onOpenChange={onOpenChange}
-      title={editingTool ? '编辑工具' : '新增工具'}
-      description="支持外网/内网双地址、多级分类、多标签、自定义短链及页内嵌入模式"
+      title={mode === 'edit' ? '编辑工具' : mode === 'clone' ? '克隆工具' : '新增工具'}
+      description={mode === 'clone'
+        ? '已复制原工具信息，修改后点击「保存并新建」才会创建新工具；唯一短链已清空，可重新填写'
+        : '支持外网/内网双地址、多级分类、多标签、自定义短链及页内嵌入模式'}
       size="lg"
       footer={
         <>
@@ -194,7 +202,7 @@ export function ToolFormModal({
             取消
           </Button>
           <Button type="submit" form="tool-editor-form" variant="primary" loading={saving}>
-            {editingTool ? '保存修改' : '确认添加'}
+            {mode === 'edit' ? '保存修改' : mode === 'clone' ? '保存并新建' : '确认添加'}
           </Button>
         </>
       }
