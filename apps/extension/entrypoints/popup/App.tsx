@@ -1,3 +1,4 @@
+import { connectAndSave, pairingMessage, parsePairing } from '../../lib/pairing.ts';
 import { adminURL } from '../../lib/adminURL.ts';
 import { ExtensionUpdate } from '../../lib/ExtensionUpdate.tsx';
 import { manualSync } from '../../lib/manualSync.ts';
@@ -38,6 +39,8 @@ export default function App() {
   const [tools, setTools] = useState<Tool[]>([]);
   const [catelogs, setCatelogs] = useState<Catelog[]>([]);
   const [admin, setAdmin] = useState('');
+  const [pairingJson, setPairingJson] = useState('');
+  const [pairing, setPairing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [statusMsg, setStatusMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
@@ -179,6 +182,48 @@ export default function App() {
     }
   };
 
+  const openSettings = async () => {
+    try {
+      await browser.runtime.openOptionsPage();
+    } catch {
+      try {
+        await browser.tabs.create({ url: browser.runtime.getURL('/options.html') });
+      } catch {
+        setStatusMsg({ tone: 'err', text: '无法打开设置，请右键点击扩展图标，选择「选项」。' });
+      }
+    }
+  };
+
+  const pairingOrigin = useMemo(() => {
+    if (!pairingJson.trim()) return '';
+    try {
+      return new URL(parsePairing(pairingJson).baseUrl).origin;
+    } catch {
+      return '';
+    }
+  }, [pairingJson]);
+
+  const pair = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!cfg || pairing) return;
+    setPairing(true);
+    setStatusMsg(null);
+    try {
+      const credentials = parsePairing(pairingJson);
+      const { saved, all } = await connectAndSave({ ...cfg, ...credentials, syncEnabled: false });
+      setPairingJson('');
+      setCfg(saved);
+      setAdmin(adminURL(saved.baseUrl, all.setting.adminPath));
+      setTools(all.tools);
+      setCatelogs(all.catelogs);
+      setStatusMsg({ tone: 'ok', text: '配对成功，已连接 ' + (all.setting.title || saved.baseUrl) });
+    } catch (err) {
+      setStatusMsg({ tone: 'err', text: pairingMessage(err) });
+    } finally {
+      setPairing(false);
+    }
+  };
+
   const isConfigured = Boolean(cfg?.baseUrl && cfg?.token);
 
   return (
@@ -217,28 +262,44 @@ export default function App() {
             size="icon"
             variant="ghost"
             title="扩展配对与同步设置"
+            aria-label="扩展配对与同步设置"
+            disabled={pairing}
             data-testid="ext-open-options"
-            onClick={() => browser.runtime.openOptionsPage()}
+            onClick={openSettings}
           >
             <Settings className="h-3.5 w-3.5" />
           </Button>
         </div>
       </header>
-      <ExtensionUpdate compact busy={saving || syncing} />
+      <ExtensionUpdate compact busy={saving || syncing || pairing} />
 
       {loading ? (
         <p role="status" className="py-8 text-center text-sm">正在载入书签…</p>
       ) : !isConfigured ? (
-        <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 p-4 vn-surface">
-          <p className="text-sm font-medium">连接你的 Van Nav</p>
+        <form onSubmit={pair} className="space-y-3 p-4 vn-surface">
+          <h1 className="text-sm font-semibold">连接你的 Van Nav</h1>
           <p className="text-xs text-[var(--vn-fg-muted)] leading-relaxed">
-            打开管理后台的「书签导入与同步」，复制扩展配对 JSON，再到设置中粘贴并测试连接。
+            在后台「书签导入与同步」复制配对 JSON，粘贴到下方。配对后可收藏网页，自动同步默认关闭。
           </p>
-          <Button variant="primary" onClick={() => browser.runtime.openOptionsPage()}>
+          <Input
+            type="password"
+            autoComplete="off"
+            aria-label="扩展配对 JSON"
+            placeholder="在这里粘贴配对 JSON"
+            value={pairingJson}
+            disabled={pairing}
+            onChange={(e) => { setPairingJson(e.target.value); setStatusMsg(null); }}
+          />
+          {pairingOrigin && <p className="text-xs break-all">将连接到 {pairingOrigin}</p>}
+          {statusMsg && <p role="alert" className="text-xs text-[var(--vn-danger)]">{statusMsg.text}</p>}
+          <Button type="submit" className="w-full" variant="primary" loading={pairing} disabled={!cfg || !pairingJson.trim()}>
+            {pairing ? '正在测试连接…' : '配对并测试连接'}
+          </Button>
+          <Button type="button" className="w-full" variant="outline" disabled={pairing} onClick={openSettings}>
             <Settings className="h-4 w-4" />
             打开配对设置
           </Button>
-        </div>
+        </form>
       ) : (
         <>
           {/* Tabs */}
@@ -396,7 +457,7 @@ export default function App() {
                     {{newest_wins: '最新修改优先', server_wins: '服务端优先', client_wins: '浏览器优先', merge: '合并标签'}[cfg.conflictPolicy]}
                   </div>
                 </div>
-                <Button size="sm" variant="ghost" onClick={() => browser.runtime.openOptionsPage()}>调整</Button>
+                <Button size="sm" variant="ghost" onClick={openSettings}>调整</Button>
               </div>
               <div className="flex justify-between border-y border-[var(--vn-border)] py-3">
                 <span>自动同步</span>

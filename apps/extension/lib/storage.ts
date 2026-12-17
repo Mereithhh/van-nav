@@ -108,13 +108,13 @@ export async function saveSyncStore(store: ExtensionSyncStateStore): Promise<voi
   await browser.storage.local.set({ [SYNC_STORE_KEY]: store });
 }
 
-export function createClientFromConfig(cfg: ExtensionConfig) {
+export function createClientFromConfig(cfg: ExtensionConfig, signal?: AbortSignal) {
   validateServer(cfg.baseUrl);
   return createVanNavClient({
     baseUrl: cfg.baseUrl,
     getToken: () => cfg.token,
     // Never forward bookmark payloads through an API redirect to a different server.
-    fetchImpl: (input, init) => fetch(input, { ...init, redirect: 'error' }),
+    fetchImpl: (input, init) => fetch(input, { ...init, signal: signal ?? init?.signal, redirect: 'error' }),
   });
 }
 
