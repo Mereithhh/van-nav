@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Activity,
+  Copy,
   Download,
   GripVertical,
   ImageDown,
@@ -35,6 +36,12 @@ import { ToolFormModal } from '../../../components/ToolFormModal.tsx';
 import { ToolIcon } from '../../../components/ToolIcon.tsx';
 import { useAdminData } from '../AdminLayout.tsx';
 
+type ToolModalState =
+  | { open: false }
+  | { open: true; mode: 'create' }
+  | { open: true; mode: 'edit'; tool: Tool }
+  | { open: true; mode: 'clone'; tool: Tool };
+
 function SortableToolRow({
   tool,
   catPath,
@@ -42,6 +49,7 @@ function SortableToolRow({
   selected,
   onToggleSelect,
   onEdit,
+  onClone,
   onDelete,
 }: {
   tool: Tool;
@@ -50,6 +58,7 @@ function SortableToolRow({
   selected: boolean;
   onToggleSelect: (id: number) => void;
   onEdit: (tool: Tool) => void;
+  onClone: (tool: Tool) => void;
   onDelete: (tool: Tool) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -135,10 +144,13 @@ function SortableToolRow({
       </td>
       <td className="py-2.5 px-3 text-right whitespace-nowrap">
         <div className="inline-flex items-center gap-1">
-          <Button size="sm" variant="ghost" aria-label={`编辑工具 ${tool.name}`} onClick={() => onEdit(tool)}>
+          <Button size="sm" variant="ghost" title="编辑工具" aria-label={`编辑工具 ${tool.name}`} onClick={() => onEdit(tool)}>
             <Pencil className="h-3.5 w-3.5" />
           </Button>
-          <Button size="sm" variant="danger" aria-label={`删除工具 ${tool.name}`} onClick={() => onDelete(tool)}>
+          <Button size="sm" variant="ghost" title="克隆工具" aria-label={`克隆工具 ${tool.name}`} onClick={() => onClone(tool)}>
+            <Copy className="h-3.5 w-3.5" />
+          </Button>
+          <Button size="sm" variant="danger" title="删除工具" aria-label={`删除工具 ${tool.name}`} onClick={() => onDelete(tool)}>
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -158,8 +170,7 @@ export function ToolsTab() {
   const [query, setQuery] = useState('');
   const [catFilter, setCatFilter] = useState('');
   const [tagFilter, setTagFilter] = useState('');
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<Tool | null>(null);
+  const [modalState, setModalState] = useState<ToolModalState>({ open: false });
   const [deleting, setDeleting] = useState(false);
   const [checkedIds, setSelectedIds] = useState<number[]>([]);
   const [checkingLinks, setCheckingLinks] = useState(false);
@@ -378,10 +389,7 @@ export function ToolsTab() {
             size="sm"
             variant="primary"
             data-testid="add-tool-btn"
-            onClick={() => {
-              setEditing(null);
-              setModalOpen(true);
-            }}
+            onClick={() => setModalState({ open: true, mode: 'create' })}
           >
             <Plus className="h-3.5 w-3.5" />
             新增工具
@@ -486,10 +494,8 @@ export function ToolsTab() {
                         prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
                       )
                     }
-                    onEdit={(t) => {
-                      setEditing(t);
-                      setModalOpen(true);
-                    }}
+                    onEdit={(t) => setModalState({ open: true, mode: 'edit', tool: t })}
+                    onClone={(t) => setModalState({ open: true, mode: 'clone', tool: t })}
                     onDelete={async (t) => {
                       if (!window.confirm(`确认删除「${t.name}」？`)) return;
                       try {
@@ -516,9 +522,12 @@ export function ToolsTab() {
       </div>
 
       <ToolFormModal
-        open={modalOpen}
-        onOpenChange={setModalOpen}
-        editingTool={editing}
+        open={modalState.open}
+        onOpenChange={(open) => {
+          if (!open) setModalState({ open: false });
+        }}
+        editingTool={modalState.open && modalState.mode === 'edit' ? modalState.tool : null}
+        cloningTool={modalState.open && modalState.mode === 'clone' ? modalState.tool : null}
         catelogs={catelogs}
         onCatelogCreated={refresh}
         onSubmit={async (formData) => {
