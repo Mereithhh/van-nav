@@ -1,1 +1,1 @@
-FROM docker.io/mereith/van-nav:v3.5.0
+FROM docker.io/mereith/van-nav:v3.5.1
