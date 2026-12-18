@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ChromeStoreLink } from '../../../components/ChromeStoreLink.tsx';
 import { Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Input } from '@van-nav/ui';
 import { api } from '../../../lib/api.ts';
@@ -6,7 +8,7 @@ import { useToast } from '../../../lib/toast.tsx';
 import { useAdminData } from '../AdminLayout.tsx';
 
 export function TokensMcpTab() {
-  const { data, refresh } = useAdminData();
+  const { data, refresh, adminBasePath } = useAdminData();
   const toast = useToast();
   const [name, setName] = useState('');
   const [revealed, setRevealed] = useState(false);
@@ -61,7 +63,13 @@ export function TokensMcpTab() {
       <div>
         <h2 className="vn-display text-lg font-semibold">API Token 与原生 MCP Server</h2>
         <p className="text-xs text-[var(--vn-fg-muted)]">
-          API Token 同时用于跨浏览器扩展鉴权、REST API 调用以及 AI Agent（Claude Code / Cursor / Antigravity）直连 MCP Server
+          令牌可用于扩展配对、REST API 和 MCP。请为每台设备单独创建令牌，便于独立停用。
+        </p>
+        <p className="mt-2 text-xs text-[var(--vn-fg-muted)] leading-relaxed">
+          <ChromeStoreLink className="text-[var(--vn-accent)] hover:underline">从 Chrome 应用商店安装官方扩展</ChromeStoreLink>
+          ，创建令牌后到
+          <Link to={`${adminBasePath}/bookmarks`} className="text-[var(--vn-accent)] hover:underline">「书签导入与同步」</Link>
+          复制配对 JSON。
         </p>
       </div>
 

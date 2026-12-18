@@ -51,6 +51,7 @@ import {
   type ToolUsageMap,
 } from '../lib/usage.ts';
 import { ToolCard } from '../components/ToolCard.tsx';
+import { ChromeStoreLink } from '../components/ChromeStoreLink.tsx';
 import { ToolIcon } from '../components/ToolIcon.tsx';
 
 const EmbedViewerModal = lazy(() =>
@@ -1036,10 +1037,13 @@ export function HomePage() {
             <span>{setting?.title || 'Van Nav'}</span>
             {setting?.govRecord && <span>{setting.govRecord}</span>}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {setting?.customFooter && (
               <span dangerouslySetInnerHTML={{ __html: setting.customFooter }} />
             )}
+            <ChromeStoreLink className="text-[var(--vn-fg-muted)] hover:text-[var(--vn-accent)]">
+              安装 Chrome 扩展
+            </ChromeStoreLink>
             {!setting?.hideGithub && (
               <a
                 href="https://github.com/Mereithhh/van-nav"

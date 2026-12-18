@@ -9,7 +9,7 @@ Van Nav 官方配套扩展支持 **Chrome、Edge、Brave、Arc、Vivaldi、Firef
 
 ## 从 Chrome 应用商店安装
 
-打开 **[Van Nav — 智能导航与书签同步](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)**，点击「添加至 Chrome」。安装完成后，直接跳到[第三步，配对自己的站点](#pairing)。每台设备需要单独配对，Chrome 会自动更新商店版。
+Van Nav 官方收藏同步扩展已上架。点击后台的「安装 Chrome 扩展」，或直接打开 **[Chrome 应用商店里的 Van Nav](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)**，选择「添加至 Chrome」。安装完成后，直接[配对自己的站点](#pairing)。每台设备需要单独配对，Chrome 会自动更新商店版。
 
 远程站点请使用 HTTPS。已手动加载过收藏扩展的用户，请先停用旧副本，避免两份扩展同时同步。
 

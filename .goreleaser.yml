@@ -1,4 +1,13 @@
 version: 2
+release:
+  header: |
+    ## Van Nav 官方收藏同步扩展已上架 Chrome 应用商店
+
+    **[从 Chrome 应用商店安装](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)** · [配对教程](https://github.com/Mereithhh/van-nav/blob/master/docs/extension-install.md#pairing) · [在线体验](https://demo-tools.mereith.com/)
+
+    安装后在自己的 Van Nav 后台打开「书签导入与同步」，复制配对 JSON，粘贴到扩展弹窗。商店版由 Chrome 自动更新。
+    如果还想替换新标签页，请另装 [Van Nav 新标签页](https://github.com/Mereithhh/van-nav/blob/master/docs/newtab.md)。
+
 before:
   hooks:
     - go mod tidy
