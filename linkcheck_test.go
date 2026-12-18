@@ -38,6 +38,10 @@ func TestLinkCheckRedirects(t *testing.T) {
 	}))
 	defer dest.Close()
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/timeout" {
+			<-r.Context().Done()
+			return
+		}
 		if r.URL.Path == "/non-web" {
 			http.Redirect(w, r, "mailto:test@example.org", http.StatusFound)
 			return
@@ -52,6 +56,7 @@ func TestLinkCheckRedirects(t *testing.T) {
 		"bare":     host + "/start",
 		"missing":  source.URL + "/missing",
 		"offline":  source.URL + "/offline",
+		"timeout":  source.URL + "/timeout",
 		"loop":     source.URL + "/loop",
 		"invalid":  source.URL + "/invalid",
 		"non-web":  source.URL + "/non-web",
@@ -63,7 +68,7 @@ func TestLinkCheckRedirects(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	resp := doJSON(t, http.MethodPost, srv.URL+"/api/admin/checkLinks", token, nil)
+	resp := doJSON(t, http.MethodPost, srv.URL+"/api/admin/checkLinks", token, map[string]int{"timeoutSeconds": 2})
 	defer resp.Body.Close()
 	var body struct {
 		Data types.LinkCheckSummary
@@ -72,11 +77,11 @@ func TestLinkCheckRedirects(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := body.Data
-	if data.Total != 7 || data.Alive != 2 || data.Dead != 2 || data.Unverified != 3 || len(data.Results) != 7 {
+	if data.Total != 8 || data.Alive != 2 || data.Dead != 2 || data.Unverified != 4 || len(data.Results) != 8 {
 		t.Fatalf("unexpected redirect summary: %+v", data)
 	}
 	dead := service.SummarizeLinkChecks(data.Results, true)
-	if len(dead.Results) != 2 || dead.Unverified != 3 {
+	if len(dead.Results) != 2 || dead.Unverified != 4 {
 		t.Fatalf("unexpected only_dead summary: %+v", dead)
 	}
 	for _, r := range dead.Results {
@@ -85,7 +90,7 @@ func TestLinkCheckRedirects(t *testing.T) {
 		}
 	}
 	for _, r := range data.Results {
-		if (r.Name != "non-web" && r.RedirectHost != host) || strings.Contains(r.Error, "session=") {
+		if (r.Name != "non-web" && r.Name != "timeout" && r.RedirectHost != host) || strings.Contains(r.Error, "session=") {
 			t.Errorf("unexpected redirect details: %+v", r)
 		}
 		switch r.Name {
@@ -97,7 +102,7 @@ func TestLinkCheckRedirects(t *testing.T) {
 			if r.Alive || r.Unverified || r.StatusCode != 404 {
 				t.Errorf("expected final 404: %+v", r)
 			}
-		case "offline", "invalid", "non-web", "loop":
+		case "offline", "invalid", "non-web", "timeout", "loop":
 			if r.Alive || r.Error == "" || r.Unverified != (r.Name != "loop") {
 				t.Errorf("unexpected redirect failure: %+v", r)
 			}

@@ -74,8 +74,7 @@ func probeLink(t types.Tool, transport http.RoundTripper, timeout time.Duration)
 
 	resp, err := client.Do(req)
 	if err != nil {
-		// The original site replied, but we couldn't verify the destination.
-		// A redirect loop is a real failure, not an inconclusive network check.
+		// A network failure after a redirect doesn't prove the link is dead.
 		res.Unverified = res.RedirectHost != "" || errors.Is(err, errBlockedRedirect)
 		// Never echo the raw client error. Even a malformed Location header
 		// can include a private query string.
@@ -88,6 +87,8 @@ func probeLink(t types.Tool, transport http.RoundTripper, timeout time.Duration)
 		case errors.Is(err, errBlockedRedirect):
 			res.Error = errBlockedRedirect.Error()
 		case errors.As(err, &netErr) && netErr.Timeout():
+			// The first host can also time out before returning its redirect.
+			res.Unverified = true
 			res.Error = "连接超时"
 		case errors.As(err, &dnsErr):
 			res.Error = "域名解析失败"
@@ -141,7 +142,12 @@ func CheckToolLinks(catelog string, toolIds []int, timeoutSec int) []types.LinkC
 		targets = append(targets, t)
 	}
 
+	timeout := time.Duration(timeoutSec) * time.Second
+	// A transport dials independently of the request deadline. Give the dialer
+	// its own budget so it can split time across the host's resolved addresses.
+	dialer := &net.Dialer{Timeout: timeout}
 	transport := &http.Transport{
+		DialContext:       dialer.DialContext,
 		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
 		ForceAttemptHTTP2: true,
 	}
@@ -159,7 +165,7 @@ func CheckToolLinks(catelog string, toolIds []int, timeoutSec int) []types.LinkC
 			defer func() { <-sem }()
 
 			start := time.Now()
-			res := probeLink(t, transport, time.Duration(timeoutSec)*time.Second)
+			res := probeLink(t, transport, timeout)
 			res.LatencyMs = time.Since(start).Milliseconds()
 			results[i] = res
 		}(idx, tool)
