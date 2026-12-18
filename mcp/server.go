@@ -173,13 +173,13 @@ func toolDefinitions() []toolDefinition {
 		},
 		{
 			Name:        "check_dead_links",
-			Description: "Concurrently probe HTTP/HTTPS reachability of tools in Van Nav and report dead or alive links.",
+			Description: "Check HTTP/HTTPS links and report reachable, broken and unverified destinations separately.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"catelog":         map[string]any{"type": "string", "description": "Optional category filter"},
 					"tool_ids":        map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Optional specific tool IDs"},
-					"timeout_seconds": map[string]any{"type": "integer", "description": "Per-request timeout in seconds (1-30, default 6)"},
+					"timeout_seconds": map[string]any{"type": "integer", "description": "Per-link timeout including redirects in seconds (1-60, default 12)"},
 					"only_dead":       map[string]any{"type": "boolean", "description": "Return only dead/broken links in results list (default false)"},
 				},
 			},
@@ -507,25 +507,7 @@ func executeTool(name string, args map[string]any) callToolResult {
 			}
 		}
 		results := service.CheckToolLinks(cat, toolIds, timeoutSec)
-		alive, dead := 0, 0
-		filtered := make([]types.LinkCheckResult, 0, len(results))
-		for _, r := range results {
-			if r.Alive {
-				alive++
-				if !onlyDead {
-					filtered = append(filtered, r)
-				}
-			} else {
-				dead++
-				filtered = append(filtered, r)
-			}
-		}
-		return jsonTextResult(map[string]any{
-			"total":   len(results),
-			"alive":   alive,
-			"dead":    dead,
-			"results": filtered,
-		})
+		return jsonTextResult(service.SummarizeLinkChecks(results, onlyDead))
 
 	case "import_bookmarks_html":
 		rawHTML, _ := argString(args, "html")

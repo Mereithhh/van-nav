@@ -144,6 +144,28 @@ describe('Van Nav v3 Black-Box E2E (Real Binary)', () => {
     }
   });
 
+  it('[P0] shows guests only category branches with visible bookmarks (#130)', async () => {
+    const parent = await srv.client.addCatelog({ name: 'Public parent' });
+    const child = await srv.client.addCatelog({ name: 'Nested', parentId: parent.id });
+    const empty = await srv.client.addCatelog({ name: 'Empty', parentId: parent.id });
+    await srv.client.addTool({
+      name: 'Hidden parent link', url: 'https://a.example.org', catelogId: parent.id, hide: true,
+    });
+    const link = { name: 'Nested link', url: 'https://b.example.org', catelogId: child.id };
+    const { id } = await srv.client.addTool({ ...link, hide: true });
+    const branch = [parent.id, child.id, empty.id];
+    const guestIds = async () => {
+      const { data } = await fetch(srv.baseUrl + '/api/').then((res) => res.json());
+      return data.catelogs.map((c: { id: number }) => c.id).filter((id: number) => branch.includes(id));
+    };
+    expect(await guestIds()).toEqual([]);
+    expect((await srv.client.getAdminAll()).catelogs.map((c) => c.id)).toEqual(expect.arrayContaining(branch));
+    await srv.client.updateTool({ ...link, id, hide: false });
+    expect(await guestIds()).toEqual([parent.id, child.id]);
+    await srv.client.updateTool({ ...link, id, hide: true });
+    expect(await guestIds()).toEqual([]);
+  });
+
   it('[P0] preserves privacy and valid references when deleting a hidden category', async () => {
     const parent = await srv.client.addCatelog({ name: 'Private', hide: true });
     const nested = await srv.client.addCatelog({ name: 'Child', parentId: parent.id });

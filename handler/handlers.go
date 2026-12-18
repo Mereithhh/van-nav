@@ -182,8 +182,7 @@ func GetAllHandler(c *gin.Context) {
 	tools := service.GetAllTool()
 	catelogs := service.GetAllCatelog()
 	if !isLogin {
-		tools = utils.FilterHideTools(tools, catelogs)
-		catelogs = utils.FilterHideCates(catelogs)
+		tools, catelogs = utils.FilterPublicNavigation(tools, catelogs)
 	}
 	siteConfig := service.GetSiteConfig()
 	c.JSON(http.StatusOK, gin.H{
@@ -527,22 +526,9 @@ func CheckLinksHandler(c *gin.Context) {
 	var req types.CheckLinksRequestDto
 	_ = c.ShouldBindJSON(&req)
 	results := service.CheckToolLinks(req.Catelog, req.ToolIds, req.TimeoutSeconds)
-	aliveCount, deadCount := 0, 0
-	for _, r := range results {
-		if r.Alive {
-			aliveCount++
-		} else {
-			deadCount++
-		}
-	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data": gin.H{
-			"total":   len(results),
-			"alive":   aliveCount,
-			"dead":    deadCount,
-			"results": results,
-		},
+		"data": service.SummarizeLinkChecks(results, false),
 	})
 }
 

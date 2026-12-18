@@ -211,13 +211,46 @@ func FilterHideTools(tools []types.Tool, cates []types.Catelog) []types.Tool {
 	return result
 }
 
-func FilterHideCates(cates []types.Catelog) []types.Catelog {
+// FilterPublicNavigation keeps the paths to visible bookmarks, in the original
+// category order. A parent may have no bookmarks of its own (#130).
+func FilterPublicNavigation(tools []types.Tool, cates []types.Catelog) ([]types.Tool, []types.Catelog) {
+	visible := FilterHideTools(tools, cates)
+	byID := make(map[int]types.Catelog, len(cates))
+	byName := make(map[string]int, len(cates))
+	for _, c := range cates {
+		byID[c.Id] = c
+		// Legacy bookmarks use the first matching name in sort/id order, like buildCatelogTree.
+		if _, ok := byName[c.Name]; !ok {
+			byName[c.Name] = c.Id
+		}
+	}
+
+	used := make(map[int]bool, len(cates))
+	for _, tool := range visible {
+		id := byName[tool.Catelog]
+		if tool.CatelogId != nil {
+			if _, ok := byID[*tool.CatelogId]; ok {
+				id = *tool.CatelogId
+			}
+		}
+		// Stop at a shared ancestor or a cycle in legacy data.
+		for id > 0 && !used[id] {
+			c, ok := byID[id]
+			if !ok {
+				break
+			}
+			used[id] = true
+			if c.ParentId == nil {
+				break
+			}
+			id = *c.ParentId
+		}
+	}
 	result := make([]types.Catelog, 0, len(cates))
-	hideIds, _ := hiddenCatelogSets(cates)
 	for _, cate := range cates {
-		if _, hidden := hideIds[cate.Id]; !hidden {
+		if used[cate.Id] {
 			result = append(result, cate)
 		}
 	}
-	return result
+	return visible, result
 }

@@ -111,12 +111,15 @@ export interface LinkCheckResult {
   alive: boolean;
   latencyMs: number;
   error?: string;
+  redirectHost?: string;
+  unverified?: boolean;
 }
 
 export interface LinkCheckSummary {
   total: number;
   alive: number;
   dead: number;
+  unverified?: number;
   results: LinkCheckResult[];
 }
 
