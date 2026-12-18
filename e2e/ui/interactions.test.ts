@@ -109,6 +109,72 @@ test('[P1] link checks distinguish redirects from broken links before bulk delet
   await expect(page.getByLabel('选择 ProbePending')).not.toBeChecked();
   await expect(page.getByLabel('选择 Probe404')).toBeChecked();
   await expect(page.getByText('删除已选 (1)')).toBeVisible();
+
+  await page.route('**/api/admin/checkLinks', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ toolIds: [pending.id], timeoutSeconds: 30 });
+    await route.fulfill({ json: { success: true, data: { total: 1, alive: 1, dead: 0, unverified: 0,
+      results: [{ id: pending.id, alive: true, statusCode: 200, redirectHost: 'retry.example.org', latencyMs: 15 }],
+    } } });
+  }, { times: 1 });
+  await page.getByLabel('死链检测超时秒数').selectOption('30');
+  await page.getByRole('button', { name: '重新检测待复查项 (1)' }).click();
+  await expect(page.getByText('跳转至 retry.example.org')).toBeVisible();
+  await expect(page.getByText('跳转至 new.example.org')).toBeVisible();
+  await expect(page.getByText('404 Not Found')).toBeVisible();
+  await expect(page.getByLabel('选择 Probe404')).toBeChecked();
+  await expect(page.getByText('待复查', { exact: true })).toHaveCount(0);
+});
+
+test('[P0] guests leave a hidden branch without losing their search (#130)', async ({ page, server }) => {
+  const parent = await server.client.addCatelog({ name: '分支父级' });
+  const child = await server.client.addCatelog({ name: '分支子级', parentId: parent.id });
+  const sibling = await server.client.addCatelog({ name: '另一个分类' });
+  const link = { name: '分支示例 A', url: 'https://a.example.org', catelogId: child.id };
+  const { id } = await server.client.addTool(link);
+  await server.client.addTool({ name: '分支示例 B', url: 'https://b.example.org', catelogId: sibling.id });
+  await page.goto('/');
+  const search = page.getByTestId('home-search-input');
+  await search.fill('分支示例');
+  const parentButton = page.getByRole('button', { name: '分支父级', exact: true });
+  await parentButton.click();
+  await page.getByRole('button', { name: '分支子级', exact: true }).click();
+  await expect(page.getByTestId('tool-card')).toHaveCount(1);
+  await server.client.updateTool({ ...link, id, hide: true });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(parentButton).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '全部工具', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(search).toHaveValue('分支示例');
+  await expect(page.getByTestId('tool-card')).toContainText('分支示例 B');
+});
+
+test('[P0] official Chrome store opens directly and pairing works from a fresh admin', async ({ page }) => {
+  const store = 'https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn';
+  await page.goto('/');
+  await expect(page.locator('footer').getByRole('link', { name: '安装 Chrome 扩展' })).toHaveAttribute('href', store);
+  await page.goto('/admin/bookmarks');
+  await page.getByTestId('login-password').fill('admin');
+  await page.getByTestId('login-submit').click();
+  await expect(page.locator('nav').getByRole('link', { name: '安装 Chrome 扩展' })).toHaveAttribute('href', store);
+  const install = page.getByRole('link', { name: '从 Chrome 应用商店安装', exact: true });
+  await expect(install).toHaveAttribute('rel', 'noopener noreferrer');
+  await page.context().route(store, (route) => route.fulfill({ body: 'Store' }));
+  const [tab] = await Promise.all([page.waitForEvent('popup'), install.click()]);
+  await expect(tab).toHaveURL(store);
+  await tab.close();
+  await page.getByRole('link', { name: '创建配对令牌' }).click();
+  await expect(page.getByRole('link', { name: '从 Chrome 应用商店安装官方扩展' })).toHaveAttribute('href', store);
+  await page.getByPlaceholder(/输入 Token 备注/).fill('Chrome-test');
+  await page.getByTestId('create-token-btn').click();
+  await expect(page.getByText('Chrome-test', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: '「书签导入与同步」' }).click();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => {
+      const json = JSON.parse(text);
+      if (json.baseUrl === location.origin && json.token) document.body.dataset.paired = 'yes';
+    } } });
+  });
+  await page.getByRole('button', { name: '一键复制扩展配对 JSON' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-paired', 'yes');
 });
 
 test.describe('phone touch interactions', () => {

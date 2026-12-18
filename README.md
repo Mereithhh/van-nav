@@ -2,7 +2,7 @@
 
 一个现代化、轻量、单二进制开箱即用的个人导航站与跨浏览器书签同步中枢。
 
-**[安装 Chrome 扩展](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)** · [在线体验](https://demo-tools.mereith.com/) · [配对教程](docs/extension-install.md)
+**官方收藏同步扩展已上架，点此[从 Chrome 应用商店安装](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)** · [在线体验](https://demo-tools.mereith.com/) · [配对教程](docs/extension-install.md#pairing)
 
 浏览时一键收藏网页，在地址栏输入 `vn` 后按空格搜索书签。多台电脑连到同一个自建 Van Nav，即可同步指定文件夹。
 
@@ -99,9 +99,9 @@ docker run -d --name tools -e VAN_NAV_ADMIN_PASSWORD --restart always \
 
 ## 跨浏览器扩展安装与配对
 
-1. 在 [Chrome 应用商店安装 Van Nav](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)，无需解压或开启开发者模式。
+1. 在后台点击「安装 Chrome 扩展」，或直接打开 [Chrome 应用商店](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)，选择「添加至 Chrome」。Chrome 会自动更新扩展。
 2. 登录自己的 Van Nav 后台，在「API Token / MCP」创建令牌，再到「书签导入与同步」点击「一键复制扩展配对 JSON」。
-3. 打开扩展设置，粘贴配对信息并测试连接。每台电脑单独配对，首次同步前先预览变更，再按需开启自动同步。
+3. 点击工具栏中的 Van Nav，在弹窗里粘贴 JSON，核对站点后点击「配对并测试连接」。每台电脑单独配对，首次同步前先预览变更，再按需开启自动同步。
 
 [其他浏览器和离线安装教程](docs/extension-install.md) · [GitHub Releases 下载 ZIP](https://github.com/Mereithhh/van-nav/releases/latest)
 

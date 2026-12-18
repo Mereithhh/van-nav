@@ -1,9 +1,9 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   BookOpen,
   Copy,
   Download,
-  ExternalLink,
   FileUp,
   Keyboard,
   RefreshCw,
@@ -14,14 +14,14 @@ import { Badge, Button, Field, Input, Switch, cn } from '@van-nav/ui';
 import { api } from '../../../lib/api.ts';
 import { useToast } from '../../../lib/toast.tsx';
 import { useAdminData } from '../AdminLayout.tsx';
+import { ChromeStoreLink } from '../../../components/ChromeStoreLink.tsx';
 
 type BrowserGuideTab = 'chromium' | 'firefox' | 'safari';
 
-const CHROME_STORE_URL = 'https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn';
 const RELEASE_LATEST_URL = 'https://github.com/Mereithhh/van-nav/releases/latest';
 
 export function BookmarksSyncTab() {
-  const { data, refresh } = useAdminData();
+  const { data, refresh, adminBasePath } = useAdminData();
   const toast = useToast();
 
   const [guideBrowser, setGuideBrowser] = useState<BrowserGuideTab>('chromium');
@@ -99,7 +99,7 @@ export function BookmarksSyncTab() {
     );
     try {
       await navigator.clipboard.writeText(pairing);
-      toast.success('已复制浏览器扩展配对配置，直接粘贴到 Van Nav 扩展设置即可');
+      toast.success('已复制配对 JSON，请只粘贴到自己的 Van Nav 扩展中');
     } catch (err) {
       toast.error('复制失败，请检查剪贴板权限');
     }
@@ -110,7 +110,7 @@ export function BookmarksSyncTab() {
       <div>
         <h2 className="vn-display text-lg font-semibold">浏览器书签导入、导出与双向同步</h2>
         <p className="text-xs text-[var(--vn-fg-muted)]">
-          完整兼容 Chrome / Edge / Brave / Arc / Firefox / Safari 导出的 Netscape HTML 书签格式，并支持跨浏览器扩展实时双向增量同步
+          当前有 {data?.syncState?.catelogCount ?? 0} 个分类、{data?.syncState?.toolCount ?? 0} 条书签。可用扩展同步，也可以在下方导入或导出 HTML 文件。
         </p>
       </div>
 
@@ -120,28 +120,27 @@ export function BookmarksSyncTab() {
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <RefreshCw className="h-4 w-4 text-[var(--vn-accent)]" />
-              <h3 className="text-sm font-semibold">跨浏览器扩展安装教程与双向同步</h3>
-              <Badge tone="accent">Revision #{data?.syncState?.revision ?? 1}</Badge>
+              <h3 className="text-sm font-semibold">Van Nav 官方收藏同步扩展</h3>
+              <Badge tone="accent">已上架 Chrome 应用商店</Badge>
             </div>
             <p className="text-xs text-[var(--vn-fg-muted)]">
-              当前服务端维护 {data?.syncState?.catelogCount ?? 0} 个分类节点、
-              {data?.syncState?.toolCount ?? 0} 条书签；扩展端支持三方合并与冲突策略。
+              一键收藏网页、在地址栏输入 vn 搜索书签，或在多台电脑之间同步。商店版由 Chrome 自动更新。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={RELEASE_LATEST_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-[var(--vn-radius-sm)] border border-[var(--vn-border)] bg-[var(--vn-surface)] hover:bg-[var(--vn-surface-hover)]"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              下载扩展 ZIP
-            </a>
-            <Button variant="primary" size="sm" onClick={copyPairingConfig}>
-              <Copy className="h-3.5 w-3.5" />
-              一键复制扩展配对 JSON
-            </Button>
+            <ChromeStoreLink className="h-9 px-3 rounded-[var(--vn-radius-sm)] text-sm bg-[var(--vn-accent)] text-[var(--vn-accent-fg)] hover:bg-[var(--vn-accent-hover)]">
+              从 Chrome 应用商店安装
+            </ChromeStoreLink>
+            {data?.tokens?.[0]?.value ? (
+              <Button variant="outline" onClick={copyPairingConfig}>
+                <Copy className="h-3.5 w-3.5" />
+                一键复制扩展配对 JSON
+              </Button>
+            ) : (
+              <Link to={`${adminBasePath}/tokens`} className="px-2 py-2 text-sm text-[var(--vn-accent)] hover:underline">
+                创建配对令牌
+              </Link>
+            )}
           </div>
         </div>
 
@@ -181,25 +180,27 @@ export function BookmarksSyncTab() {
           {guideBrowser === 'chromium' && (
             <ol className="list-decimal list-inside space-y-1.5 text-xs text-[var(--vn-fg-muted)] leading-relaxed">
               <li>
-                <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 text-[var(--vn-accent)]">
-                  从 Chrome 应用商店安装 Van Nav
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                </a>
-                ，点击「添加至 Chrome」即可。
+                点击上方「从 Chrome 应用商店安装」，在商店中选择「添加至 Chrome」。
                 <details className="mt-1">
                   <summary className="cursor-pointer w-fit">手动安装 ZIP（Chrome / Edge / Brave / Arc）</summary>
                   <p className="mt-1">
-                    下载 <code className="vn-mono text-[var(--vn-fg)]">van-navextension-*-chrome.zip</code> 并解压到固定目录。
+                    从 <a href={RELEASE_LATEST_URL} target="_blank" rel="noopener noreferrer" className="underline">GitHub Releases</a> 下载 <code className="vn-mono text-[var(--vn-fg)]">van-navextension-*-chrome.zip</code> 并解压到固定目录。
                     打开浏览器的扩展管理页，开启「开发者模式」，点击「加载已解压的扩展程序」并选中该目录。
                     已安装商店版的设备无需重复加载。
                   </p>
                 </details>
               </li>
               <li>
-                点击上方「一键复制扩展配对 JSON」，打开插件设置页粘贴解析并点击「保存并测试连接」。自动同步需另行开启。
+                {data?.tokens?.[0]?.value
+                  ? <>点击「一键复制扩展配对 JSON」，使用令牌「{data.tokens[0].name}」。</>
+                  : '先创建配对令牌，再回到本页点击「一键复制扩展配对 JSON」。'}
+                配对信息只粘贴到自己的扩展中。
               </li>
               <li>
-                要把导航设为 Chrome 主页，请另装 <a href="https://github.com/Mereithhh/van-nav/blob/master/docs/newtab.md" className="underline text-[var(--vn-accent)]" target="_blank" rel="noreferrer">Van Nav 新标签页</a>，填写站点地址即可。
+                点击工具栏中的 Van Nav，首次使用时直接粘贴 JSON，核对站点后点击「配对并测试连接」。自动同步需另行开启。
+              </li>
+              <li>
+                如需替换 Chrome 新标签页，请另装 <a href="https://github.com/Mereithhh/van-nav/blob/master/docs/newtab.md" className="underline text-[var(--vn-accent)]" target="_blank" rel="noreferrer">Van Nav 新标签页</a>。
               </li>
             </ol>
           )}
@@ -207,7 +208,7 @@ export function BookmarksSyncTab() {
           {guideBrowser === 'firefox' && (
             <ol className="list-decimal list-inside space-y-1.5 text-xs text-[var(--vn-fg-muted)] leading-relaxed">
               <li>
-                前往 GitHub Releases 下载 <code className="vn-mono text-[var(--vn-fg)]">van-navextension-*-firefox.zip</code> 并解压。
+                前往 <a href={RELEASE_LATEST_URL} target="_blank" rel="noopener noreferrer" className="underline">GitHub Releases</a> 下载 <code className="vn-mono text-[var(--vn-fg)]">van-navextension-*-firefox.zip</code> 并解压。
               </li>
               <li>
                 地址栏打开 <code className="vn-mono text-[var(--vn-fg)]">about:debugging#/runtime/this-firefox</code>，点击 <strong>「临时载入附加组件…」</strong> 并选择目录中的 <code className="vn-mono text-[var(--vn-fg)]">manifest.json</code>。

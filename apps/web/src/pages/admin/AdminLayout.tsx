@@ -1,4 +1,5 @@
 import { ReleaseNotice } from '../../components/ReleaseNotice.tsx';
+import { ChromeStoreLink } from '../../components/ChromeStoreLink.tsx';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -9,6 +10,7 @@ import {
   KeyRound,
   LogOut,
   Moon,
+  Puzzle,
   Search,
   Settings,
   ShieldAlert,
@@ -143,28 +145,36 @@ export function AdminLayout({ adminBasePath }: { adminBasePath: string }) {
 
         <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 flex flex-col md:flex-row gap-6">
           <nav className="md:w-56 shrink-0">
-            <div className="vn-surface p-2 flex md:flex-col gap-1 overflow-x-auto md:sticky md:top-20">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.slug}
-                    to={`${adminBasePath}/${item.slug}`}
-                    data-testid={`admin-nav-${item.slug}`}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex items-center gap-2.5 px-3 py-2 text-sm rounded-[var(--vn-radius-sm)] whitespace-nowrap transition-colors',
-                        isActive
-                          ? 'bg-[var(--vn-accent-soft)] text-[var(--vn-accent)] font-medium'
-                          : 'text-[var(--vn-fg-muted)] hover:text-[var(--vn-fg)] hover:bg-[var(--vn-bg-subtle)]',
-                      )
-                    }
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </NavLink>
-                );
-              })}
+            <div className="vn-surface p-2 md:sticky md:top-20">
+              <div className="flex md:flex-col gap-1 overflow-x-auto">
+                {NAV_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.slug}
+                      to={`${adminBasePath}/${item.slug}`}
+                      data-testid={`admin-nav-${item.slug}`}
+                      className={({ isActive }) =>
+                        cn(
+                          'flex items-center gap-2.5 px-3 py-2 text-sm rounded-[var(--vn-radius-sm)] whitespace-nowrap transition-colors',
+                          isActive
+                            ? 'bg-[var(--vn-accent-soft)] text-[var(--vn-accent)] font-medium'
+                            : 'text-[var(--vn-fg-muted)] hover:text-[var(--vn-fg)] hover:bg-[var(--vn-bg-subtle)]',
+                        )
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  );
+                })}
+              </div>
+              <div className="mt-2 pt-2 border-t border-[var(--vn-border)]">
+                <ChromeStoreLink className="w-full rounded-[var(--vn-radius-sm)] px-3 py-2 text-sm text-[var(--vn-accent)] hover:bg-[var(--vn-accent-soft)]">
+                  <Puzzle className="size-4 mr-1 shrink-0" aria-hidden="true" />
+                  安装 Chrome 扩展
+                </ChromeStoreLink>
+              </div>
             </div>
           </nav>
 

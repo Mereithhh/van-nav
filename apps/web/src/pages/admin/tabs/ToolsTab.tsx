@@ -209,6 +209,7 @@ export function ToolsTab() {
   const visibleIds = useMemo(() => new Set(visibleTools.map((t) => t.id)), [visibleTools]);
   const selectedIds = checkedIds.filter((id) => visibleIds.has(id));
   const targetIds = selectedIds.length ? selectedIds : [...visibleIds];
+  const pendingIds = [...visibleIds].filter((id) => linkMap[id]?.unverified);
 
   const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
@@ -229,11 +230,13 @@ export function ToolsTab() {
     }
   };
 
-  const handleCheckLinks = async () => {
+  const handleCheckLinks = async (retry = false) => {
+    const ids = retry ? pendingIds : targetIds;
+    if (checkingLinks || !ids.length) return;
     try {
       setCheckingLinks(true);
       const summary = await api.checkLinks({
-        toolIds: targetIds,
+        toolIds: ids,
         timeoutSeconds: checkTimeoutSec,
       });
       const next: Record<number, LinkCheckResult> = {};
@@ -242,14 +245,23 @@ export function ToolsTab() {
         next[r.id] = r;
         if (!r.alive && !r.unverified) deadIds.push(r.id);
       }
-      setLinkMap(next);
-      setSelectedIds(deadIds);
+      setLinkMap((previous) => {
+        const updated = { ...previous };
+        for (const id of ids) delete updated[id];
+        return { ...updated, ...next };
+      });
+      // Changing a filter or selecting rows while a slow check runs takes priority.
+      setSelectedIds((current) => {
+        if (current !== checkedIds) return current;
+        if (!retry) return deadIds;
+        const retried = new Set(ids);
+        return [...current.filter((id) => !retried.has(id)), ...deadIds];
+      });
       if (!summary.total) {
         toast.info('没有可检测的 HTTP 或 HTTPS 链接');
       } else if (deadIds.length || summary.unverified) {
         const review = summary.unverified ? `，${summary.unverified} 待复查` : '';
-        const selected = deadIds.length ? '（已勾选异常项）' : '';
-        toast.info(`检测完成，${summary.alive} 正常，${summary.dead} 异常${review}${selected}`);
+        toast.info(`检测完成，${summary.alive} 正常，${summary.dead} 异常${review}`);
       } else {
         toast.success(`检测完成：全部 ${summary.total} 个链接可访问`);
       }
@@ -352,11 +364,20 @@ export function ToolsTab() {
               <option value="30">30s</option>
               <option value="60">60s</option>
             </Select>
-            <Button size="sm" variant="outline" loading={checkingLinks} disabled={!targetIds.length} onClick={handleCheckLinks}>
+            <Button size="sm" variant="outline" loading={checkingLinks} disabled={!targetIds.length} onClick={() => handleCheckLinks()}>
               <Activity className="h-3.5 w-3.5" />
               检测死链
             </Button>
           </div>
+          {pendingIds.length > 0 && (
+            <Button
+              size="sm" variant="outline" disabled={checkingLinks}
+              title="按当前超时设置重新检测筛选结果中所有待复查的链接"
+              onClick={() => handleCheckLinks(true)}
+            >
+              重新检测待复查项 ({pendingIds.length})
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"

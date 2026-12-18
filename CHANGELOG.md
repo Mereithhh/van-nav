@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.5.1] - 2026-12-18
+
+- 官方收藏同步扩展已上架 [Chrome 应用商店](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)。首页和后台可直接安装。首次连接可在扩展弹窗中粘贴配对 JSON，齿轮会打开独立设置页（#129）。
+- 访客只看到有可见书签的分类和它们的上级分类。管理员仍可编辑空分类（#130）。
+- 死链检测支持裸域名，显示跳转目标。超时和无法确认的跳转会标为「待复查」，可单独重试，不自动勾选删除（#131）。
+- 后台可复制已有工具，修改后另存为新书签（#128）。
+
 ## [3.5.0] - 2026-12-16
 
 - 新增独立的 [Chrome 新标签页扩展](docs/newtab.md)，支持连接自建站点、拼音和标签检索、分类筛选、键盘打开书签。
