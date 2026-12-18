@@ -131,13 +131,19 @@ function SortableToolRow({
       </td>
       <td className="py-2.5 px-3 text-xs">
         {linkResult ? (
-          linkResult.alive ? (
-            <Badge tone="success">
-              {linkResult.statusCode} · {linkResult.latencyMs}ms
-            </Badge>
-          ) : (
-            <Badge tone="danger">{linkResult.error || `HTTP ${linkResult.statusCode}`}</Badge>
-          )
+          <div className="max-w-[220px] space-y-1 break-words">
+            {linkResult.unverified ? (
+              <Badge tone="warning">待复查</Badge>
+            ) : linkResult.alive ? (
+              <Badge tone="success">
+                {linkResult.statusCode} · {linkResult.latencyMs}ms
+              </Badge>
+            ) : (
+              <Badge tone="danger">{linkResult.error || `HTTP ${linkResult.statusCode}`}</Badge>
+            )}
+            {linkResult.redirectHost && <div>跳转至 {linkResult.redirectHost}</div>}
+            {linkResult.unverified && <div className="text-[var(--vn-fg-muted)]">{linkResult.error}</div>}
+          </div>
         ) : (
           <span className="text-[var(--vn-fg-subtle)]">—</span>
         )}
@@ -234,12 +240,16 @@ export function ToolsTab() {
       const deadIds: number[] = [];
       for (const r of summary.results) {
         next[r.id] = r;
-        if (!r.alive) deadIds.push(r.id);
+        if (!r.alive && !r.unverified) deadIds.push(r.id);
       }
       setLinkMap(next);
-      if (deadIds.length > 0) {
-        setSelectedIds(deadIds);
-        toast.info(`检测完成（超时 ${checkTimeoutSec}s）：${summary.alive} 正常，${summary.dead} 异常（已自动勾选异常项）`);
+      setSelectedIds(deadIds);
+      if (!summary.total) {
+        toast.info('没有可检测的 HTTP 或 HTTPS 链接');
+      } else if (deadIds.length || summary.unverified) {
+        const review = summary.unverified ? `，${summary.unverified} 待复查` : '';
+        const selected = deadIds.length ? '（已勾选异常项）' : '';
+        toast.info(`检测完成，${summary.alive} 正常，${summary.dead} 异常${review}${selected}`);
       } else {
         toast.success(`检测完成：全部 ${summary.total} 个链接可访问`);
       }

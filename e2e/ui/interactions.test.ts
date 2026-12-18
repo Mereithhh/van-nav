@@ -86,6 +86,31 @@ test('[P1] admin retries without logout, limits selection and keeps all tabs usa
   await expect(page).toHaveURL(/\/admin\/settings$/);
 });
 
+test('[P1] link checks distinguish redirects from broken links before bulk deletion (#131)', async ({ page, server }) => {
+  const ok = await server.client.addTool({ name: 'ProbeOK', url: 'https://old.example.org' });
+  const pending = await server.client.addTool({ name: 'ProbePending', url: 'https://slow.example.org' });
+  const broken = await server.client.addTool({ name: 'Probe404', url: 'https://broken.example.org' });
+  await page.goto('/admin/tools');
+  await page.getByTestId('login-password').fill('admin');
+  await page.getByTestId('login-submit').click();
+  await page.getByPlaceholder('搜索名称、网址、标签、短链…').fill('Probe');
+  await page.getByLabel('全选').check();
+  await page.route('**/api/admin/checkLinks', (route) => route.fulfill({
+    json: { success: true, data: { total: 3, alive: 1, unverified: 1, dead: 1, results: [
+      { id: ok.id, alive: true, statusCode: 200, redirectHost: 'new.example.org', latencyMs: 12 },
+      { id: pending.id, alive: false, unverified: true, redirectHost: 'slow.example.net', error: 'timeout' },
+      { id: broken.id, alive: false, statusCode: 404, error: '404 Not Found' },
+    ] } },
+  }));
+  await page.getByRole('button', { name: '检测死链' }).click();
+  await expect(page.getByText('跳转至 new.example.org')).toBeVisible();
+  await expect(page.getByText('待复查', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('选择 ProbeOK')).not.toBeChecked();
+  await expect(page.getByLabel('选择 ProbePending')).not.toBeChecked();
+  await expect(page.getByLabel('选择 Probe404')).toBeChecked();
+  await expect(page.getByText('删除已选 (1)')).toBeVisible();
+});
+
 test.describe('phone touch interactions', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 680 } });
   test('[P1] theme menu fits, duplicate category names stay separate and card actions are tappable', async ({ page, server }) => {

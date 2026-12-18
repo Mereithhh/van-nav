@@ -82,14 +82,24 @@ type Catelog struct {
 }
 
 type LinkCheckResult struct {
-	Id         int    `json:"id"`
-	Name       string `json:"name"`
-	Url        string `json:"url"`
-	Catelog    string `json:"catelog"`
-	StatusCode int    `json:"statusCode"`
-	Alive      bool   `json:"alive"`
-	LatencyMs  int64  `json:"latencyMs"`
-	Error      string `json:"error,omitempty"`
+	Id           int    `json:"id"`
+	Name         string `json:"name"`
+	Url          string `json:"url"`
+	Catelog      string `json:"catelog"`
+	StatusCode   int    `json:"statusCode"`
+	Alive        bool   `json:"alive"`
+	LatencyMs    int64  `json:"latencyMs"`
+	Error        string `json:"error,omitempty"`
+	RedirectHost string `json:"redirectHost,omitempty"`
+	Unverified   bool   `json:"unverified,omitempty"`
+}
+
+type LinkCheckSummary struct {
+	Total      int               `json:"total"`
+	Alive      int               `json:"alive"`
+	Dead       int               `json:"dead"`
+	Unverified int               `json:"unverified"`
+	Results    []LinkCheckResult `json:"results"`
 }
 
 type EmbedCheckResult struct {
