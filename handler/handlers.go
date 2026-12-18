@@ -182,8 +182,7 @@ func GetAllHandler(c *gin.Context) {
 	tools := service.GetAllTool()
 	catelogs := service.GetAllCatelog()
 	if !isLogin {
-		tools = utils.FilterHideTools(tools, catelogs)
-		catelogs = utils.FilterHideCates(catelogs)
+		tools, catelogs = utils.FilterPublicNavigation(tools, catelogs)
 	}
 	siteConfig := service.GetSiteConfig()
 	c.JSON(http.StatusOK, gin.H{
