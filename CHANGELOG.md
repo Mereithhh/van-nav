@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.5.2] - 2026-12-19
+
+- 修复桌面端首页在「全部工具」和子分类之间切换时，顶部工具栏随滚动条出现或消失而左右移动的问题（#135）。
+
 ## [3.5.1] - 2026-12-18
 
 - 官方收藏同步扩展已上架 [Chrome 应用商店](https://chromewebstore.google.com/detail/miaeloiglifaghkgfnhhldljgdfoeffn)。首页和后台可直接安装。首次连接可在扩展弹窗中粘贴配对 JSON，齿轮会打开独立设置页（#129）。
