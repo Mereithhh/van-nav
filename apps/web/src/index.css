@@ -2,6 +2,13 @@
 @source "../../../packages/ui/src";
 @import "@van-nav/ui/styles.css";
 
+/* Keep the homepage header in place when filtering hides the desktop scrollbar. */
+@media (any-pointer: fine) {
+  html:has([data-layout]) {
+    scrollbar-gutter: stable;
+  }
+}
+
 body {
   min-height: 100vh;
 }
