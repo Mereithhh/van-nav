@@ -44,4 +44,4 @@ nav_user:REPLACE_ME@tcp(mysql.example.com:3306)/vannav?tls=true&charset=utf8mb4&
 
 1. 打开站点的 `/healthz`，确认 `status` 为 `ok`，Render 的 `db` 为 `sqlite`，另两种为 `mysql`。
 2. 打开 `/admin`，登录后添加一条测试书签，重启服务，确认书签仍在且密码可用。迁移旧站时再从后台还原备份。
-3. Vercel 和 Cloudflare 模板固定使用 `mereith/van-nav:v3.5.1`。升级前导出备份，查看[发布记录](https://github.com/Mereithhh/van-nav/releases)，将各自 Dockerfile 的镜像标签改为目标版本并重新部署。回滚时同时考虑数据库版本，必要时从对应备份还原。
+3. Vercel 和 Cloudflare 模板固定使用 `mereith/van-nav:v3.5.2`。升级前导出备份，查看[发布记录](https://github.com/Mereithhh/van-nav/releases)，将各自 Dockerfile 的镜像标签改为目标版本并重新部署。回滚时同时考虑数据库版本，必要时从对应备份还原。
