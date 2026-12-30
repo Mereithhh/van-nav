@@ -37,16 +37,28 @@ body {
 /* The custom clear button also returns keyboard focus to search. */
 .vn-home-search::-webkit-search-cancel-button { display: none; }
 
-@media (hover: none), (pointer: coarse) {
+/* Passing over a card should not flash controls. Keyboard focus reveals them immediately. */
+@media (hover: hover) and (pointer: fine) {
   .vn-card-actions {
-    position: static;
+    /* Keep the desktop footer as compact as a line of tags. */
+    margin-block: -.25rem;
+  }
+  .vn-card-actions:not(:focus-within) {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms, pointer-events 0s;
+    transition-behavior: allow-discrete;
+  }
+  .vn-tool-card:hover .vn-card-actions:not(:focus-within) {
     opacity: 1;
     pointer-events: auto;
-    margin-top: .5rem;
-    justify-content: flex-end;
-    box-shadow: none;
-    border: none;
-    background: transparent;
+    transition-delay: 200ms;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .vn-card-actions {
+    width: 100%;
   }
   .vn-card-actions > * {
     display: grid;
