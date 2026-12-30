@@ -68,7 +68,7 @@ export function ToolCard({
       data-testid="tool-card"
       data-tool-id={tool.id}
       className={cn(
-        'group relative vn-surface vn-surface-hover transition-all duration-150 flex flex-col justify-between',
+        'group relative vn-tool-card vn-surface vn-surface-hover transition-all duration-150 flex flex-col justify-between',
         compact ? 'p-3' : 'p-4',
       )}
     >
@@ -124,9 +124,9 @@ export function ToolCard({
         </div>
       </a>
 
-      {/* Meta strip: tags, shortlink, category path, keyboard shortcut */}
-      <div className="mt-2.5 pt-2 border-t border-[var(--vn-border)]/60 flex items-center justify-between gap-2 text-[11px]">
-        <div className="flex items-center gap-1 flex-wrap min-w-0">
+      {/* Keep actions in the footer so they never cover the bookmark link. */}
+      <div className="mt-2.5 pt-2 border-t border-[var(--vn-border)]/60 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+        <div className="flex items-center gap-1 flex-wrap min-w-0 empty:hidden">
           {categoryPath && (
             <span className="text-[var(--vn-fg-subtle)] truncate max-w-[140px]">
               {categoryPath}
@@ -151,64 +151,60 @@ export function ToolCard({
               /s/{tool.shortCode}
             </button>
           )}
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
           {typeof shortcutIndex === 'number' && shortcutIndex >= 0 && shortcutIndex < 9 && (
             <kbd className="vn-mono px-1.5 py-0.5 text-[10px] rounded border border-[var(--vn-border)] bg-[var(--vn-bg-subtle)] text-[var(--vn-fg-subtle)]">
               ⌘{shortcutIndex + 1}
             </kbd>
           )}
         </div>
-      </div>
 
-      {/* Floating hover action bar */}
-      <div className="vn-card-actions pointer-events-none group-hover:pointer-events-auto focus-within:pointer-events-auto absolute top-2 right-2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity bg-[var(--vn-surface-elevated)]/95 border border-[var(--vn-border)] rounded-[var(--vn-radius-sm)] p-0.5 shadow-[var(--vn-shadow-sm)]">
-        <button
-          type="button"
-          title="复制链接"
-          aria-label={`复制 ${tool.name} 链接`}
-          onClick={() => onCopyUrl(resolvedUrl, '链接')}
-          className="p-1.5 rounded text-[var(--vn-fg-muted)] hover:text-[var(--vn-fg)] hover:bg-[var(--vn-bg-subtle)] cursor-pointer"
-        >
-          <Copy className="h-3.5 w-3.5" />
-        </button>
-
-        {enableIframeEmbed && (
+        <div className="vn-card-actions ml-auto flex flex-wrap items-center justify-end gap-0.5">
           <button
             type="button"
-            title="页内嵌入打开"
-            aria-label={`页内嵌入打开 ${tool.name}`}
-            onClick={() => onOpenIframe(tool, resolvedUrl)}
+            title="复制链接"
+            aria-label={`复制 ${tool.name} 链接`}
+            onClick={() => onCopyUrl(resolvedUrl, '链接')}
             className="p-1.5 rounded text-[var(--vn-fg-muted)] hover:text-[var(--vn-fg)] hover:bg-[var(--vn-bg-subtle)] cursor-pointer"
           >
-            <AppWindow className="h-3.5 w-3.5" />
+            <Copy className="h-3.5 w-3.5" />
           </button>
-        )}
 
-        <a
-          href={resolvedUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          title="新标签打开"
-          aria-label={`新标签打开 ${tool.name}`}
-          onClick={() => onRecordUse?.(tool)}
-          className="p-1.5 rounded text-[var(--vn-fg-muted)] hover:text-[var(--vn-fg)] hover:bg-[var(--vn-bg-subtle)]"
-        >
-          <ExternalLink className="h-3.5 w-3.5" />
-        </a>
+          {enableIframeEmbed && (
+            <button
+              type="button"
+              title="页内嵌入打开"
+              aria-label={`页内嵌入打开 ${tool.name}`}
+              onClick={() => onOpenIframe(tool, resolvedUrl)}
+              className="p-1.5 rounded text-[var(--vn-fg-muted)] hover:text-[var(--vn-fg)] hover:bg-[var(--vn-bg-subtle)] cursor-pointer"
+            >
+              <AppWindow className="h-3.5 w-3.5" />
+            </button>
+          )}
 
-        {isLoggedIn && (
-          <button
-            type="button"
-            title="快捷编辑"
-            aria-label={`编辑 ${tool.name}`}
-            onClick={() => onQuickEdit(tool)}
-            className="p-1.5 rounded text-[var(--vn-fg-muted)] hover:text-[var(--vn-accent)] hover:bg-[var(--vn-accent-soft)] cursor-pointer"
+          <a
+            href={resolvedUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="新标签打开"
+            aria-label={`新标签打开 ${tool.name}`}
+            onClick={() => onRecordUse?.(tool)}
+            className="p-1.5 rounded text-[var(--vn-fg-muted)] hover:text-[var(--vn-fg)] hover:bg-[var(--vn-bg-subtle)]"
           >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
-        )}
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+
+          {isLoggedIn && (
+            <button
+              type="button"
+              title="快捷编辑"
+              aria-label={`编辑 ${tool.name}`}
+              onClick={() => onQuickEdit(tool)}
+              className="p-1.5 rounded text-[var(--vn-fg-muted)] hover:text-[var(--vn-accent)] hover:bg-[var(--vn-accent-soft)] cursor-pointer"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
